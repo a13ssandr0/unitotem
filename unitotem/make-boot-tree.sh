@@ -122,9 +122,10 @@ EOF2
 # unitotem.ota=recover: wait for the host with NO idle timeout (unitotem.ota=1 reboots after 30 minutes without a host)
 echo "unitotem.ota=recover console=tty1 console=ttyS0,115200" > "$OUT/cmdline.txt"
 
-# Firmware record: the raspi-firmware version, the install time (the recovery level as UTC epoch) and the sha256 of the boot firmware.
+# Firmware record: the raspi-firmware version, the install time (the recovery level as UTC epoch) and the sha256 of every firmware file of the
+# source, also the _x/_db variants the tree leaves out: the full image keeps them on its FAT.
 # Values go in as argv, the JSON is written by json.dumps with sorted keys. Written before the checksum list, so it is listed there.
-python3 -I - "$OUT" "$FWV" "$LEVEL" > "$OUT/unitotem-firmware.json" << 'PY'
+python3 -I - "$FW" "$FWV" "$LEVEL" > "$OUT/unitotem-firmware.json" << 'PY'
 import datetime
 import fnmatch
 import hashlib
@@ -132,12 +133,12 @@ import json
 import os
 import sys
 
-out, version, level = sys.argv[1], sys.argv[2], sys.argv[3]
+src, version, level = sys.argv[1], sys.argv[2], sys.argv[3]
 patterns = ("bootcode.bin", "start*.elf", "fixup*.dat")
 files = {}
-for name in sorted(os.listdir(out)):
+for name in sorted(os.listdir(src)):
     if any(fnmatch.fnmatchcase(name, p) for p in patterns):
-        with open(os.path.join(out, name), "rb") as f:
+        with open(os.path.join(src, name), "rb") as f:
             files[name] = hashlib.sha256(f.read()).hexdigest()
 when = datetime.datetime.strptime(level, "%Y%m%d%H%M%S").replace(tzinfo=datetime.timezone.utc)
 record = {"version": version, "installed_at": int(when.timestamp()), "files": files}

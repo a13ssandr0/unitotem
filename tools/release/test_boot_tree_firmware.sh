@@ -43,9 +43,10 @@ else
 fi
 
 JSON="$TREE/unitotem-firmware.json"
-(cd "$TREE" && sha256sum bootcode.bin start.elf fixup.dat start4.elf fixup4.dat) > "$TMP/expected.sha"
+# the source holds start_x.elf too: the tree leaves it out, the record keeps it (the full image FAT carries it)
+(cd "$FW" && sha256sum bootcode.bin start.elf fixup.dat start4.elf fixup4.dat start_x.elf) > "$TMP/expected.sha"
 
-# json parses, keys exact, version, integer installed_at, files = the five names with the sha256sum values, canonical form
+# json parses, keys exact, version, integer installed_at, files = the six source names with the sha256sum values, canonical form
 if python3 -I - "$JSON" "$VERSION" "$EPOCH" "$TMP/expected.sha" > "$TMP/check.log" 2>&1 << 'PY'
 import json
 import sys
@@ -62,12 +63,12 @@ with open(expected_file, encoding="utf-8") as f:
     for line in f:
         digest, name = line.split()
         expected[name] = digest
-assert sorted(expected) == ["bootcode.bin", "fixup.dat", "fixup4.dat", "start.elf", "start4.elf"], sorted(expected)
+assert sorted(expected) == ["bootcode.bin", "fixup.dat", "fixup4.dat", "start.elf", "start4.elf", "start_x.elf"], sorted(expected)
 assert data["files"] == expected, (data["files"], expected)
 assert raw == json.dumps(data, sort_keys=True) + "\n", "not the canonical json.dumps form"
 PY
 then
-    ok "unitotem-firmware.json: parses, version, installed_at, files = sha256sum of the five names"
+    ok "unitotem-firmware.json: parses, version, installed_at, files = sha256sum of the six source names"
 else
     bad "unitotem-firmware.json content"; cat "$TMP/check.log"
 fi
@@ -85,6 +86,7 @@ else
     bad "boot-tree.sha256 verifies the whole tree"
 fi
 if [ ! -e "$TREE/start_x.elf" ]; then ok "start_x.elf left out"; else bad "start_x.elf left out"; fi
+if grep -q '"start_x.elf"' "$TREE/unitotem-firmware.json"; then ok "the json still lists start_x.elf (the full image FAT carries it)"; else bad "the json still lists start_x.elf (the full image FAT carries it)"; fi
 
 # ---- refusals ----
 if run_tree "$TMP/tree-badver" --firmware "$FW" --firmware-version 'a b;x' > "$TMP/badver.log" 2>&1; then
