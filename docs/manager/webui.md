@@ -52,7 +52,7 @@ Components (`webui/src/components/`): `PasswordChecklist` (live rule rows, see R
 - Writes: `api.X.Y.z(args)` is fire-and-forget; the page updates when the server pushes the new state.
 - Permissions: `/api/schema` loaded at mount; `canCall(path, user)` hides menus and controls; the server checks every call.
 - Errors: a reply with an `error` key goes to the snackbar (every error, and console) in `base.vue`. Page listeners (`.on`) never get it; it is emitted as the window event `unitotem:api-error` (`detail` = the reply, `target` = the failed command). Pages reset their state with `onApiError(target, cb)` (network, updates, remote).
-- Reconnect: socket reopens after 3 s. Close reason `Not Authenticated` reloads (goes to login).
+- Reconnect: the socket reopens after 0.5 s, doubling up to 3 s while the server does not answer (reset on open). The overlay "Reconnecting..." shows only after 2 s without a connection; the app bar border changes at once. Close reason `Not Authenticated` reloads (goes to login).
 - Notifications: bell and pop-ups show `Notifications/list`. A click runs the default action if any, marks read, opens `link` if it is a same-origin path.
 - Windows: floating windows register in `windows.js` and show in the taskbar; minimised ones keep state.
 - Terminal: `POST /terminal/token`, then `/terminal` websocket; closes with the window.
