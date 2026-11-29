@@ -35,6 +35,10 @@ Whole-image OTA on two ROOT slots: fetch, arm, one-shot trial boot, health-gated
   5. Raspberry: extract `bootfiles` into `<bootfs>/slot<other>/`; rewrite `cmdline.txt` (`root=LABEL=ROOT_<X>`, `unitotem.slot=<x>`).
   6. `prepare_overlays`: new uppers `etc/root/var.<other>`; whitelist import; copy `root.<cur>`; identity merge.
   7. `os.sync()`, then `other` := valid+prepared.
+- **install-bundle FILE** (detached unit `unitotem-update-install-bundle`; `--foreground` inline; `--force` as in `fetch`): `fetch` with the release read from an uploaded bundle instead of the server. Everything of `check` and `fetch` applies unchanged (root-key signature of `keys.json`, `keys.json` `seq` rule, manifest signature, `min_updater`, layout, `not-newer`, sha256 and size of the parts, slot writing, progress, `last-result`, lock, `cancel`); a release whose `arch` differs from the device is refused (`arch-mismatch`, also for `fetch`). Reply `{"started": true, "unit": "unitotem-update-install-bundle"}`; on success the run ends with the `fetch` result `{"fetched": true, "version", "slot", "etc_imported"}`, then `apply` as usual.
+  - Bundle: an uncompressed tar `unitotem-<version>-<arch>.update` (version in dpkg form). Members are flat regular files named `[A-Za-z0-9._+~-]{1,128}`: `manifest.json`, `manifest.json.sig`, `keys.json`, `keys.json.sig` and every `parts[].file` of the manifest, nothing else. Members are streamed from the tar (never extracted); a member larger than its manifest size plus 1 MiB (1 MiB for the four small ones) is refused. Built by `unitotem-release bundle` ([release.md](release.md#bundle)).
+  - FILE must be a regular file (no symlink) directly inside `UPDATE_UPLOAD_DIR` (`/var/lib/unitotem-update/upload`, created 0700 root when missing; `status` reports it as `upload_dir`). It is opened with `O_NOFOLLOW`.
+  - The file is deleted in every outcome (success, failure, cancel, busy), also when it is not a valid bundle, as long as it sits in the upload directory (a symlink there is removed, its target is not). A file outside the directory is never touched. Any `fetch`, `install-bundle` or `repair` start first removes files of the directory older than one day.
 - **apply [--reboot|--stage]**: needs `other` valid+prepared; re-check label and read-only fsck; write `pending.json`; re-import whitelist and identity; arm one-shot trial (GRUB `next_entry=slot-<other>`; Pi `tryboot.txt` with `os_prefix=slot<other>/`). `--reboot`: `systemctl reboot` (Pi: `--reboot-argument=0 tryboot`). Pi without `--reboot`/`--stage`: `needs-reboot`.
 - **boot-ok** (every boot):
   - Health gate first (`boot_guard`), on every boot except the trial of the pending slot: healthy clears the boot counter; unhealthy with a counter of 1 or more (not `unitotem.maintenance=1`) reboots; otherwise exit 2 without reboot. Details: [Boot counter](boot.md#boot-counter).
@@ -121,7 +125,7 @@ Power cut and downgrade:
 `/run/unitotem-update.progress` holds one JSON line, replaced by atomic rename at each step. `status` returns it as `op.progress` while the operation holds the lock.
 
 Keys:
-- `op`: `fetch` or `repair`.
+- `op`: `fetch` or `repair` (an `install-bundle` run reports `fetch`).
 - `phase`: `check`, `write`, `verify`, `arm`, `done`. A fetch ends in phase `arm`, state `done`.
 - `state`: `running`, `done`, `failed`, `cancelled`.
 - `percent`: integer 0-100, never decreases within one operation.
@@ -155,6 +159,7 @@ A failure keeps the phase where it stopped, with `state` `failed`. When the lock
 | `status` | | State, slots, trial, rollback, op, last result, auto |
 | `check` | | `available`, `version`, `size`, `needs_layout_migration` |
 | `fetch` | `--foreground`, `--force`, `--accept-changes` (ignored) | Write the inactive slot |
+| `install-bundle FILE` | `--foreground`, `--force` | `fetch` from an uploaded bundle |
 | `apply` | `--reboot`, `--stage` | Arm trial |
 | `confirm` | | Promote running trial |
 | `boot-ok` | | Called by the boot-ok service |
@@ -180,6 +185,8 @@ Config `/etc/unitotem/update.conf` (`key=value`; env `UNITOTEM_<KEY>` overrides;
 | `UPDATE_ESP_MOUNT` / `UPDATE_BOOTFS` | `/boot/efi` / `/boot/firmware` |
 | `UPDATE_BACKEND` | empty = detect (`grub`/`rpi`) |
 | `UPDATE_DT_BOOTLOADER` | `/proc/device-tree/chosen/bootloader` |
+| `UPDATE_UPLOAD_DIR` | `/var/lib/unitotem-update/upload` (where `install-bundle` accepts its file) |
+| `UPDATE_ARCH` | empty = from the machine type (`amd64`, `arm64`); compared with the manifest `arch` |
 | `UPDATE_HEALTH_URL` | `https://localhost/health` (empty = no gate) |
 | `UPDATE_HEALTH_CA` | `/etc/ssl/unitotem.pem` (the manager's certificate, the health check's only trust anchor) |
 | `UPDATE_HEALTH_TIMEOUT` | `180` |
@@ -192,11 +199,11 @@ Config `/etc/unitotem/update.conf` (`key=value`; env `UNITOTEM_<KEY>` overrides;
 
 State files (`UPDATE_STATE_DIR`): `slots.json`, `pending.json` (`slot, from, from_version, version, armed_at, staged?, trial_requested?`), `last-result.json` (`op, result, error_code, at`), `recovery-sync.json` (`result, from, to, detail, time`), `auto.json`, `auto-state.json`, `keys-seq.json`, `preserve.list`, `identity-base/`, `identity-merge.json`, `events.log`.
 
-Status JSON: `layout, ab, current_version, slot, other_slot, other_version, trial, pending_confirm, rollback_available, op{pid,progress}, last_result, armed, staged, auto{policy,state}, identity_merge, default_slot, base_url, boot_recovery, overlay, volatile, boot_attempts`. `overlay` is the first line of the overlay status file or null; `volatile` is true for `volatile:*`; `boot_attempts` is the boot counter (`null` without the file).
+Status JSON: `layout, ab, current_version, slot, other_slot, other_version, trial, pending_confirm, rollback_available, op{pid,progress}, last_result, armed, staged, auto{policy,state}, identity_merge, default_slot, base_url, upload_dir, boot_recovery, overlay, volatile, boot_attempts`. `overlay` is the first line of the overlay status file or null; `volatile` is true for `volatile:*`; `boot_attempts` is the boot counter (`null` without the file).
 
 Progress JSON: keys and phases in [Progress](#progress).
 
-Error codes: `not-ab`, `backend-unsupported`, `busy`, `network`, `command-failed`, `channel-unsupported`, `no-root-key`, `bad-keys-signature`, `keys-rollback`, `bad-manifest-signature`, `updater-too-old`, `layout-mismatch`, `not-newer`, `no-root-part`, `no-slot-device`, `slot-mounted`, `write-failed`, `bad-checksum`, `version-mismatch`, `bad-image`, `slot-not-verified`, `nothing-fetched`, `needs-reboot`, `nothing-to-confirm`, `no-rollback`, `health-timeout`, `cancelled`, `bootfs-rw`, `bootfiles-failed`, `bad-bootfiles`, `no-bootfiles-part`, `no-cmdline`, `bad-copy`, `bad-mode`, `bad-time`. Auto states: `check-failed`, `fetch-failed`, `needs-manual`.
+Error codes: `not-ab`, `backend-unsupported`, `busy`, `network`, `command-failed`, `channel-unsupported`, `no-root-key`, `bad-keys-signature`, `keys-rollback`, `bad-manifest-signature`, `updater-too-old`, `layout-mismatch`, `not-newer`, `no-root-part`, `no-slot-device`, `slot-mounted`, `arch-mismatch`, `bad-bundle` (not a tar, member not allowed, missing or not listed in the manifest), `bundle-path` (FILE outside the upload directory, missing, not a regular file or a symlink), `write-failed`, `bad-checksum`, `version-mismatch`, `bad-image`, `slot-not-verified`, `nothing-fetched`, `needs-reboot`, `nothing-to-confirm`, `no-rollback`, `health-timeout`, `cancelled`, `bootfs-rw`, `bootfiles-failed`, `bad-bootfiles`, `no-bootfiles-part`, `no-cmdline`, `bad-copy`, `bad-mode`, `bad-time`. Auto states: `check-failed`, `fetch-failed`, `needs-manual`.
 
 Release artifacts (`<base>/releases/latest/download/`): `keys.json`(+`.sig`) signed by the root key; `manifest.json`(+`.sig`) signed by a key in `keys.json` (Ed25519, `openssl pkeyutl -verify -rawin`). Manifest: `{schema:1, version, channel, arch, layout:2, min_updater, built, parts:[{file, role: root|bootfiles, size, sha256}]}`; root part `root.ext4.pc.xz`; Pi `bootfiles.tar.xz`; `sha256` covers the compressed file. Details: `release.md`.
 
@@ -205,7 +212,7 @@ Boot interfaces:
 - Cmdline: `root=LABEL=ROOT_A|ROOT_B unitotem.slot=a|b`; recovery `unitotem.ota=recover|1`.
 - GRUB ids: `slot-a` (0), `slot-b` (1), `slot-a-recover` (2), `slot-b-recover` (3), `ota-recovery` (4). grubenv: `saved_entry`, `next_entry` (one-shot), `unitotem_video`.
 - Pi: `config.txt` `os_prefix=slota/|slotb/`; `tryboot.txt`; `<bootfs>/slot{a,b}/` (`kernel8.img`, `initramfs8`, `cmdline.txt`).
-- Transient units: `unitotem-update-fetch`, `unitotem-update-repair` (Nice=19, idle IO).
+- Transient units: `unitotem-update-fetch`, `unitotem-update-install-bundle`, `unitotem-update-repair` (Nice=19, idle IO).
 
 ## Rules and gotchas
 

@@ -8,7 +8,7 @@ ROOT_A is shrunk (resize2fs -M, partition = filesystem + 16 MiB) as the build do
 
   python3 tools/release/test_release_build.py
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import calendar, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REL = os.path.join(HERE, "unitotem-release")
@@ -323,6 +323,76 @@ with tempfile.TemporaryDirectory() as td:
     with open(nometa + "/a.bin", "wb") as f: f.write(b"A")
     r = rel("build", "--parts", nometa, "--version", "2026.12.1", "--release-key", rel_key, "--keys-json", keys_json, "--out", os.path.join(td, "rel-nometa"))
     check("build: missing parts.manifest refused", r.returncode != 0)
+
+    # ---- bundle: uncompressed tar of a release dir, members in manifest order ----
+    def members_of(tar_path):
+        with tarfile.open(tar_path, "r:") as tf:
+            return [(m, tf.extractfile(m).read() if m.isfile() else None) for m in tf.getmembers()]
+
+    bdl = os.path.join(td, "unitotem-2026.12-amd64.update")
+    r = rel("bundle", "--release-dir", vdir, "--out", bdl)
+    check("bundle amd64: exit 0", r.returncode == 0, r.stderr)
+    vman = json.load(open(vdir + "/manifest.json"))
+    want_names = ["manifest.json", "manifest.json.sig", "keys.json", "keys.json.sig", "root.ext4.pc.xz"]
+    with tarfile.open(bdl, "r:") as tf:
+        got = tf.getmembers()
+    check("bundle amd64: member order is manifest, manifest.sig, keys, keys.sig, then parts",
+          [m.name for m in got] == want_names, str([m.name for m in got]))
+    check("bundle amd64: every member is a regular file, uid/gid 0, empty uname/gname, mode 0644",
+          all(m.isreg() and m.uid == 0 and m.gid == 0 and m.uname == "" and m.gname == "" and m.mode == 0o644 for m in got),
+          str([(m.name, m.type, m.uid, m.gid, m.uname, m.gname, oct(m.mode)) for m in got]))
+    built = calendar.timegm(time.strptime(vman["built"], "%Y-%m-%dT%H:%M:%SZ"))
+    check("bundle amd64: mtime is the manifest built time (UTC)", all(m.mtime == built for m in got), f"{built} {[m.mtime for m in got]}")
+    contents = members_of(bdl)
+    same = all(hashlib.sha256(data).hexdigest() == sha256(os.path.join(vdir, n))
+               for n, (_, data) in zip(want_names, contents))
+    check("bundle amd64: member contents equal the release files", same)
+    check("bundle: no .tmp left after success", not os.path.exists(bdl + ".tmp"))
+
+    bdl_arm = os.path.join(td, "unitotem-2026.12-arm64.update")
+    r = rel("bundle", "--release-dir", adir, "--out", bdl_arm)
+    arm_names = [m.name for m, _ in members_of(bdl_arm)] if r.returncode == 0 else []
+    check("bundle arm64: root then bootfiles after the four fixed members",
+          r.returncode == 0 and arm_names == ["manifest.json", "manifest.json.sig", "keys.json", "keys.json.sig",
+                                              "root.ext4.pc.xz", "bootfiles.tar.xz"], r.stderr + str(arm_names))
+
+    # refuses an existing FILE without --force, replaces it with --force
+    before = sha256(bdl)
+    r = rel("bundle", "--release-dir", vdir, "--out", bdl)
+    check("bundle: existing FILE refused without --force",
+          r.returncode != 0 and "--force" in r.stderr and sha256(bdl) == before, r.stderr)
+    r = rel("bundle", "--release-dir", vdir, "--out", bdl, "--force")
+    check("bundle: existing FILE replaced with --force", r.returncode == 0 and sha256(bdl) == before, r.stderr)
+
+    # tampered part: one flipped byte in a COPY of the release dir
+    tdir = os.path.join(td, "bundle-tampered")
+    shutil.copytree(vdir, tdir)
+    part_copy = os.path.join(tdir, "root.ext4.pc.xz")
+    with open(part_copy, "r+b") as f:
+        f.seek(os.path.getsize(part_copy) // 2)
+        b = f.read(1); f.seek(-1, 1); f.write(bytes([b[0] ^ 0x01]))
+    out_t = os.path.join(td, "bad-tampered.update")
+    r = rel("bundle", "--release-dir", tdir, "--out", out_t)
+    check("bundle: tampered part (one flipped byte) refused by sha256",
+          r.returncode != 0 and "sha256 differs" in r.stderr and not os.path.exists(out_t) and not os.path.exists(out_t + ".tmp"), r.stderr)
+    check("bundle: the original release dir is unchanged by the tamper test", sha256(vdir + "/root.ext4.pc.xz") == vman["parts"][0]["sha256"])
+
+    # missing member: a COPY without keys.json.sig
+    mdir = os.path.join(td, "bundle-missing")
+    shutil.copytree(vdir, mdir)
+    os.unlink(mdir + "/keys.json.sig")
+    out_m = os.path.join(td, "bad-missing.update")
+    r = rel("bundle", "--release-dir", mdir, "--out", out_m)
+    check("bundle: missing member refused", r.returncode != 0 and "missing member keys.json.sig" in r.stderr and not os.path.exists(out_m), r.stderr)
+
+    # part name with a directory part: a COPY with a rewritten manifest (the bundle checks names, not signatures)
+    ndir = os.path.join(td, "bundle-name")
+    shutil.copytree(vdir, ndir)
+    nman = json.load(open(ndir + "/manifest.json"))
+    nman["parts"][0]["file"] = "sub/root.ext4.pc.xz"
+    json.dump(nman, open(ndir + "/manifest.json", "w"))
+    r = rel("bundle", "--release-dir", ndir, "--out", os.path.join(td, "bad-name.update"))
+    check("bundle: part name with '/' refused", r.returncode != 0 and "not a plain file name" in r.stderr, r.stderr)
 
 print(f"\n{ok} passed, {fail} failed")
 sys.exit(1 if fail else 0)

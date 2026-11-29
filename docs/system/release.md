@@ -56,11 +56,12 @@ Retired: the `3.0.0~devNN` numbering, the `2.x` numbering, the `YYYY.MM.DD` defa
 
 | Path | Role |
 |---|---|
-| `tools/release/unitotem-release` | CLI: `keygen`, `sign-keys`, `build-ab` (layout 2), `build` (layout 1) |
+| `tools/release/unitotem-release` | CLI: `keygen`, `sign-keys`, `build-ab` (layout 2), `build` (layout 1), `bundle` (offline file) |
 | `tools/release/version.py` | Version grammar, dpkg ordering, version to git tag and back ([Versioning](#versioning)) |
 | `tools/release/backup-keys.sh` | Encrypted backup, verify, restore of the signing keys |
 | `tools/release/fake-github.py` | Offline stand-in for GitHub Releases URLs (tests) |
 | `tools/release/test_rpi_backend.py` | End-to-end: `build-ab` on a synthetic arm64 image served by fake-github |
+| `tools/release/test_bundle_install.py` | `unitotem-update install-bundle`: good bundle, tampered/missing/extra members, path rules, not-newer, arch, file removal |
 | `tools/release/test_release_build.py` | `build` and `build-ab` on synthetic images, throwaway keys, manifest/signature/hash/restore checks |
 | `unitotem/files/update-root.pub` | Root public key; installed as `/usr/share/unitotem/update-keys/root.pub` |
 
@@ -86,6 +87,8 @@ Keys:
 8. `keys.json`, `keys.json.sig` copied in. Non-stable channel: empty `PRERELEASE` file.
 
 Output `<out>/<tag>/`; it is published as GitHub release tag `<tag>` (`v` + version, `~` as `-`: [Versioning](#versioning)).
+
+<a id="bundle"></a>`bundle --release-dir DIR --out FILE [--force]` (offline update file): packs a `build-ab` output directory into an uncompressed tar, by convention `unitotem-<version>-<arch>.update`. Members, in this order: `manifest.json`, `manifest.json.sig`, `keys.json`, `keys.json.sig`, then each `parts[].file` in manifest order; flat regular files, owner 0, mode 0644, mtime = manifest `built`. Refused: a missing member, a part name outside `[A-Za-z0-9._+~-]{1,128}`, a part whose size or sha256 differs from the manifest, an existing FILE without `--force`. FILE is written as `FILE.tmp` and renamed. Installed on the device with `unitotem-update install-bundle` ([ab-updates.md](ab-updates.md)), which verifies it like an online fetch.
 
 `build` (layout 1, from a directory of parts files):
 

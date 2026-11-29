@@ -14,8 +14,11 @@ device needs nothing beyond the openssl it already ships. See docs/system/ab-upd
               (A/B layout: ROOT_A of a raw image -> root.ext4.pc.xz, role=root; a shrunk ROOT_A
               is grown to the slot size first, so the payload is always a full-size slot filesystem)
   build       --parts DIR --version V --release-key K --keys-json F --out DIR [--channel stable|beta]
+  bundle      --release-dir DIR --out FILE [--force]
+              uncompressed tar of a release dir for offline install (plain archive, the hashes of the
+              manifest are the check; by convention FILE is unitotem-<version>-<arch>.update)
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, tarfile, time
 
 import version as versions  # the one version scheme (version.py)
 
@@ -228,6 +231,55 @@ def cmd_build_ab(a):
     print(f"{out}: root.ext4.pc.xz {parts[0]['size']/1e6:.0f} MB")
 
 
+BUNDLE_PART_NAME = re.compile(r"[A-Za-z0-9._+~-]{1,128}")
+
+
+def cmd_bundle(a):
+    if os.path.exists(a.out) and not a.force:
+        sys.exit(f"{a.out} exists: not overwriting it (use --force)")
+    with open(os.path.join(a.release_dir, "manifest.json")) as f:
+        man = json.load(f)
+    try:
+        mtime = calendar.timegm(time.strptime(man["built"], "%Y-%m-%dT%H:%M:%SZ"))
+    except (KeyError, ValueError):
+        sys.exit(f"{a.release_dir}/manifest.json: 'built' is not %Y-%m-%dT%H:%M:%SZ")
+    members = ["manifest.json", "manifest.json.sig", "keys.json", "keys.json.sig"]
+    for part in man["parts"]:
+        name = part["file"]
+        if "/" in name or not BUNDLE_PART_NAME.fullmatch(name):
+            sys.exit(f"part file name '{name}' is not a plain file name")
+        members.append(name)
+    if len(set(members)) != len(members):
+        sys.exit("duplicate member names in the release")
+    for name in members:
+        path = os.path.join(a.release_dir, name)
+        if not os.path.isfile(path) or os.path.islink(path):
+            sys.exit(f"{a.release_dir}: missing member {name}")
+    for part in man["parts"]:
+        path = os.path.join(a.release_dir, part["file"])
+        if os.path.getsize(path) != part["size"] or sha256(path) != part["sha256"]:
+            sys.exit(f"{part['file']}: size or sha256 differs from the manifest")
+    tmp = a.out + ".tmp"
+    try:
+        with tarfile.open(tmp, "w", format=tarfile.PAX_FORMAT) as tf:
+            for name in members:
+                path = os.path.join(a.release_dir, name)
+                info = tarfile.TarInfo(name)
+                info.size = os.path.getsize(path)
+                info.mode = 0o644
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                info.mtime = mtime
+                with open(path, "rb") as src:
+                    tf.addfile(info, src)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    os.replace(tmp, a.out)
+    print(f"{a.out}: {len(members)} members, {os.path.getsize(a.out)/1e6:.0f} MB")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(required=True)
@@ -243,6 +295,9 @@ def main():
     p.add_argument("--channel", default="stable", choices=["stable", "beta"]); p.add_argument("--arch", default="amd64")
     p.add_argument("--slot-bytes", type=slot_bytes_arg, default=SLOT_BYTES, help="payload filesystem size (default 5 GiB)")
     p.set_defaults(f=cmd_build_ab)
+    p = sp.add_parser("bundle"); p.add_argument("--release-dir", required=True); p.add_argument("--out", required=True)
+    p.add_argument("--force", action="store_true", help="replace an existing FILE")
+    p.set_defaults(f=cmd_bundle)
     a = ap.parse_args(); a.f(a)
 
 

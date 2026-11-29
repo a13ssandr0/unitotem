@@ -21,6 +21,8 @@
 - [system] Firmware download (decision): the signed Raspberry Pi InRelease is verified, but it carries no `Valid-Until` or downgrade check, so a validly signed old index could be replayed and an older firmware offered. Keep as is, or refuse an index older than the installed version / than the last one seen?
 
 ## To build
+- [system] `tools/release/test_boot_guard.py`: two `slot_dev` checks (no PARTLABEL: filesystem label lookup on MBR) fail on a clean checkout; decide whether the test or the code is stale.
+- [system/manager] Manual update: button next to "Check updates" uploads one signed bundle file (`unitotem-release bundle`) to DATA, `unitotem-update install-bundle` verifies it like an online fetch and writes the other slot, the file is deleted afterwards; the Raspberry Pi card checks firmware and EEPROM against the running system first (offline) with a second button for the online check. Decided 2026-11-29; needs the dev image to test on a Pi 3 and a Pi 4.
 - [system/manager] Raspberry Pi card: verified on a Pi 4 and a Pi 3 with the image 2026.12~dev8, including the EEPROM update through the card and the boot helper's `cleanup`; still open: ship an image with the delayed reconnect overlay and the wrapped card buttons; the production nodes still run the older image and the stock EEPROM unit.
 - [system] Field nodes with small disks have little root space left (84% and 81% used).
 - [system] `.8` deploy with the 83 MB fallback initrd (old GRUB 2.06 boot not verified); `remote-deploy.sh` should warn when the amd64 recovery initrd exceeds 100 MiB before writing it; the slot initramfs is still about 225 MB (plymouth DRM firmware): decide whether to trim it.

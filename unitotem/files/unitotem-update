@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """unitotem-update - check/fetch/apply whole-image updates (see docs/system/ab-updates.md).
 
-Commands: status, check, fetch, apply, confirm, boot-ok, rollback, cancel, repair, policy, auto, reboot.
+Commands: status, check, fetch, install-bundle, apply, confirm, boot-ok, rollback, cancel, repair, policy, auto, reboot.
 Two ROOT slots (A/B); the boot backend is GRUB on the ESP (amd64) or the firmware's tryboot (Raspberry Pi).
 Without a recognised backend the slot-switch commands exit 2 "backend-unsupported".
 
@@ -11,7 +11,7 @@ Everything is JSON with --json; progress for long operations goes to /run/unitot
 line rewritten atomically. `fetch` runs detached (systemd-run) unless --foreground, so a manager restart
 does not interrupt it; poll `status`.
 """
-import argparse, calendar, datetime, fcntl, functools, glob, hashlib, json, os, re, shutil, signal, socket, ssl, struct, subprocess, sys, tempfile, time
+import argparse, calendar, datetime, fcntl, functools, glob, hashlib, json, os, re, shutil, signal, socket, ssl, stat, struct, subprocess, sys, tarfile, tempfile, time
 import urllib.parse, urllib.request, urllib.error
 sys.path.insert(0, "/usr/lib/unitotem")          # unitotem_identity (the account merge)
 
@@ -45,6 +45,8 @@ CONF_DEFAULTS = {
     "UPDATE_HEALTH_URL": "https://localhost/health",   # empty = no health gate
     "UPDATE_HEALTH_TIMEOUT": "180",
     "UPDATE_HEALTH_CA": "/etc/ssl/unitotem.pem",  # the manager's own certificate (cert+key PEM): the only trust anchor of the health check
+    "UPDATE_UPLOAD_DIR": "/var/lib/unitotem-update/upload",   # where an uploaded offline bundle must sit (install-bundle)
+    "UPDATE_ARCH": "",                                       # "amd64" | "arm64"; empty = from the machine type
     "UPDATE_AUTOREPAIR": "1",                     # rebuild a damaged other slot from the running one after a plain boot
 }
 TIMEOUT = 30
@@ -156,6 +158,112 @@ def get(url):
         raise Fail("network", f"{url}: {e}")
 
 
+BUNDLE_NAME_RE = re.compile(r"[A-Za-z0-9._+~-]{1,128}")
+BUNDLE_FIXED = ("manifest.json", "manifest.json.sig", "keys.json", "keys.json.sig")
+BUNDLE_SLACK = 1 << 20          # a member may exceed its manifest size by this much before it is refused
+BUNDLE_SMALL = 1 << 20          # cap of the key and manifest members
+UPLOAD_MAX_AGE = 86400
+
+
+class BundleSource:
+    """The members of an offline bundle (flat, uncompressed tar) read like the release assets of an online fetch.
+    Inspired by dpkg-deb: one archive, read member by member, never extracted to disk."""
+    def __init__(self, path):
+        self.path = path; self.fd = None; self.tf = None; self.members = {}
+
+    def open(self):
+        try:
+            self.fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            if not stat.S_ISREG(os.fstat(self.fd).st_mode):
+                raise Fail("bundle-path", "the bundle is not a regular file")
+            self.tf = tarfile.open(fileobj=os.fdopen(self.fd, "rb", closefd=False), mode="r:")
+            infos = self.tf.getmembers()
+        except (tarfile.TarError, EOFError, OSError, UnicodeError) as e:
+            self.close()
+            raise Fail("bad-bundle", f"not a bundle: {e}")
+        for m in infos:
+            if not (m.isfile() and BUNDLE_NAME_RE.fullmatch(m.name)) or m.name in self.members:
+                self.close()
+                raise Fail("bad-bundle", f"member not allowed: {m.name[:60]!r}")
+            self.members[m.name] = m
+        return self
+
+    def close(self):
+        try:
+            if self.tf: self.tf.close()
+        finally:
+            self.tf = None
+            if self.fd is not None:
+                try: os.close(self.fd)
+                except OSError: pass
+                self.fd = None
+
+    def stream(self, name, cap):
+        m = self.members.get(name)
+        if m is None:
+            raise Fail("bad-bundle", f"member missing: {name}")
+        if m.size > cap:
+            raise Fail("bad-bundle", f"member too large: {name}")
+        return self.tf.extractfile(m)
+
+    def get(self, name):
+        with self.stream(name, BUNDLE_SMALL) as f:
+            return f.read()
+
+    def expect(self, manifest):
+        """Exactly the four fixed members and the files the manifest lists."""
+        want = set(BUNDLE_FIXED) | {p["file"] for p in manifest["parts"]}
+        for n in sorted(want - set(self.members)):
+            raise Fail("bad-bundle", f"member missing: {n}")
+        for n in sorted(set(self.members) - want):
+            raise Fail("bad-bundle", f"member not listed in the manifest: {n}")
+
+
+def device_arch(conf):
+    if conf.get("UPDATE_ARCH"):
+        return conf["UPDATE_ARCH"]
+    return {"x86_64": "amd64", "aarch64": "arm64"}.get(os.uname().machine, os.uname().machine)
+
+
+def upload_dir(conf):
+    return os.path.realpath(conf["UPDATE_UPLOAD_DIR"])
+
+
+def bundle_file(conf, path):
+    """(absolute path, removable, error) of a bundle argument. Valid: a regular file directly inside the upload
+    directory, no symlink. `removable` is true for anything that sits in that directory, whatever is wrong with
+    it; `error` is the Fail to raise, or None."""
+    d = upload_dir(conf)
+    ap = os.path.abspath(path)
+    parent = os.path.realpath(os.path.dirname(ap))
+    ap = os.path.join(parent, os.path.basename(ap))
+    if parent != d or not os.path.basename(ap):
+        return ap, False, Fail("bundle-path", "the bundle is not in the upload directory")
+    try:
+        st = os.lstat(ap)
+    except OSError:
+        return ap, False, Fail("bundle-path", "the bundle does not exist")
+    if not stat.S_ISREG(st.st_mode):
+        return ap, True, Fail("bundle-path", "the bundle is not a regular file")
+    return ap, True, None
+
+
+def clean_uploads(conf):
+    """Remove files of the upload directory older than a day (an upload nobody installed)."""
+    d = conf["UPDATE_UPLOAD_DIR"]
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    for n in names:
+        p = os.path.join(d, n)
+        try:
+            if time.time() - os.lstat(p).st_mtime > UPLOAD_MAX_AGE and not os.path.isdir(p):
+                os.unlink(p)
+        except OSError:
+            pass
+
+
 def verify(pub_pem, data, sig):
     with tempfile.TemporaryDirectory() as d:
         paths = []
@@ -209,23 +317,29 @@ def write_state(conf, name, obj):
         pass
 
 
-def fetch_trusted(conf):
-    """Return (manifest, base) after verifying keys.json against the root key and the manifest against it."""
+def fetch_trusted(conf, src=None):
+    """Return the manifest after verifying keys.json against the root key and the manifest against it. The files
+    come from the release server, or from the members of a bundle (`src`)."""
     if conf["UPDATE_CHANNEL"] != "stable":
         raise Fail("channel-unsupported", "only the stable channel is supported")
     base = conf["UPDATE_BASE_URL"].rstrip("/") + "/releases/latest/download/"
+    if src:
+        src.open()
+        rd = src.get
+    else:
+        rd = lambda name: get(base + name)
     try:
         root_pub = open(os.path.join(conf["UPDATE_KEYS_DIR"], "root.pub")).read()
     except OSError as e:
         raise Fail("no-root-key", f"root key missing: {e}")
-    keys_raw, keys_sig = get(base + "keys.json"), get(base + "keys.json.sig")
+    keys_raw, keys_sig = rd("keys.json"), rd("keys.json.sig")
     if not verify(root_pub, keys_raw, keys_sig):
         raise Fail("bad-keys-signature", "keys.json is not signed by the root key")
     keys = json.loads(keys_raw)
     seen = read_state(conf, "keys-seq.json", {}).get("seq", 0)
     if keys["seq"] < seen:
         raise Fail("keys-rollback", f"keys.json seq {keys['seq']} < already seen {seen}")
-    man_raw, man_sig = get(base + "manifest.json"), get(base + "manifest.json.sig")
+    man_raw, man_sig = rd("manifest.json"), rd("manifest.json.sig")
     if not any(verify(k["pub"], man_raw, man_sig) for k in keys["keys"]):
         raise Fail("bad-manifest-signature", "manifest is not signed by any authorised key")
     manifest = json.loads(man_raw)
@@ -732,7 +846,7 @@ def cmd_status(a, conf):
     out = {"layout": 2 if cur else 1, "ab": bool(cur), "current_version": current_version(conf),
            "slot": cur, "other_slot": other_slot(cur) if cur else None, "trial": False,
            "pending_confirm": False, "rollback_available": False, "op": None,
-           "last_result": read_state(conf, "last-result.json"), "base_url": conf["UPDATE_BASE_URL"],
+           "last_result": read_state(conf, "last-result.json"), "base_url": conf["UPDATE_BASE_URL"], "upload_dir": conf["UPDATE_UPLOAD_DIR"],
            "boot_recovery": read_state(conf, "recovery-sync.json"),
            "overlay": ov, "volatile": bool(ov and ov.startswith("volatile:")),
            "boot_attempts": bootcount_read(conf) if bootcount_path(conf) else None}
@@ -773,7 +887,7 @@ class Cancelled(Exception):
     pass
 
 
-def rpi_install_bootfiles(conf, cur, new, manifest, base):
+def rpi_install_bootfiles(conf, cur, new, manifest, base, src=None):
     """Raspberry: the firmware reads kernel, initramfs, dtbs and overlays from the FAT partition, not from
     ROOT, so a slot is only bootable once its own boot files sit in <bootfs>/slot<new>/. They travel as a
     separate release asset (the image's slot directory, tar+xz). The firmware proper (start*.elf, fixup*.dat)
@@ -792,12 +906,15 @@ def rpi_install_bootfiles(conf, cur, new, manifest, base):
     tar = subprocess.Popen(["tar", "--no-same-owner", "--no-same-permissions", "-C", tmp, "-xf", "-"], stdin=xz.stdout)
     xz.stdout.close()
     try:
-        with urllib.request.urlopen(base + part["file"], timeout=TIMEOUT) as r:
+        with (src.stream(part["file"], part["size"] + BUNDLE_SLACK) if src else urllib.request.urlopen(base + part["file"], timeout=TIMEOUT)) as r:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk: break
                 h.update(chunk); done += len(chunk); xz.stdin.write(chunk)
         xz.stdin.close()
+    except Fail:
+        xz.kill(); tar.kill(); shutil.rmtree(tmp, ignore_errors=True)
+        raise
     except (urllib.error.URLError, OSError) as e:
         xz.kill(); tar.kill(); shutil.rmtree(tmp, ignore_errors=True)
         raise Fail("network", f"boot files download interrupted: {e}")
@@ -836,7 +953,7 @@ def rpi_install_bootfiles(conf, cur, new, manifest, base):
     subprocess.run(["sync"])
 
 
-def do_fetch(a, conf):
+def do_fetch(a, conf, src=None):
     need_backend(conf)
     cur = cur_slot(conf); new = other_slot(cur)
     with Lock(conf):
@@ -846,9 +963,13 @@ def do_fetch(a, conf):
         st = slots_state(conf)
         try:
             progress(conf, op="fetch", phase="check", state="running", percent=0)
-            m = fetch_trusted(conf)
+            m = fetch_trusted(conf, src)
             if m["layout"] != 2:
                 raise Fail("layout-mismatch", f"the release is for layout {m['layout']}, this system is layout 2")
+            if m.get("arch") and m["arch"] != device_arch(conf):
+                raise Fail("arch-mismatch", f"the release is for {m['arch']}, this system is {device_arch(conf)}")
+            if src:
+                src.expect(m)
             if vkey(m["version"]) <= vkey(current_version(conf)) and not a.force:
                 raise Fail("not-newer", f"{m['version']} is not newer than {current_version(conf)}", rc=10)
             part = next((p for p in m["parts"] if p.get("role") == "root"), None)
@@ -878,7 +999,7 @@ def do_fetch(a, conf):
             xz.stdout.close()
             t0 = time.monotonic(); last = 0
             try:
-                with urllib.request.urlopen(base + part["file"], timeout=TIMEOUT) as r:
+                with (src.stream(part["file"], total + BUNDLE_SLACK) if src else urllib.request.urlopen(base + part["file"], timeout=TIMEOUT)) as r:
                     while True:
                         chunk = r.read(1 << 20)
                         if not chunk: break
@@ -892,6 +1013,9 @@ def do_fetch(a, conf):
                                      percent=min(95, int(done * 95 / total)), bytes=done, total=total,
                                      eta_s=int((total - done) / rate) if rate else None)
                 xz.stdin.close()
+            except Fail:
+                xz.kill(); pc.kill()
+                raise
             except (urllib.error.URLError, OSError) as e:
                 xz.kill(); pc.kill()
                 raise Fail("network", f"download interrupted: {e}")
@@ -917,7 +1041,7 @@ def do_fetch(a, conf):
                 progress(conf, op="fetch", phase="arm", state="running", percent=98)
                 if backend(conf) == "rpi":
                     with bootfs_rw(conf["UPDATE_BOOTFS"]):
-                        rpi_install_bootfiles(conf, cur, new, m, base)
+                        rpi_install_bootfiles(conf, cur, new, m, base, src)
                 imported = prepare_overlays(conf, new, cur, mnt)
             finally:
                 subprocess.run(["umount", mnt]); os.rmdir(mnt)
@@ -949,10 +1073,48 @@ def cmd_fetch(a, conf):
         return do_fetch(a, conf)
     if op_running(conf):
         raise Fail("busy", "another update operation is running", rc=12)
+    clean_uploads(conf)
     cmd = [sys.executable, os.path.abspath(__file__), "--json", "fetch", "--foreground"] + (["--force"] if a.force else [])
     # lowest CPU and idle I/O priority: the kiosk keeps playing while ~3 GB are written
     run_out("systemd-run", "--unit", "unitotem-update-fetch", "--collect", "--quiet", "-p", "Nice=19", "-p", "IOSchedulingClass=idle", *cmd)
     return 0, {"started": True, "unit": "unitotem-update-fetch"}
+
+
+def do_install_bundle(a, conf):
+    """`fetch` with the release read from an uploaded bundle. The file is removed in every case."""
+    ap, removable, err = bundle_file(conf, a.file)
+    src = BundleSource(ap)
+    try:
+        if err:
+            raise err
+        return do_fetch(a, conf, src)
+    finally:
+        src.close()
+        if removable:
+            try: os.unlink(ap)
+            except OSError: pass
+
+
+def cmd_install_bundle(a, conf):
+    need_backend(conf)
+    os.makedirs(conf["UPDATE_UPLOAD_DIR"], mode=0o700, exist_ok=True)
+    clean_uploads(conf)
+    if a.foreground:
+        return do_install_bundle(a, conf)
+    ap, removable, err = bundle_file(conf, a.file)
+    try:
+        if err:
+            raise err
+        if op_running(conf):
+            raise Fail("busy", "another update operation is running", rc=12)
+        cmd = [sys.executable, os.path.abspath(__file__), "--json", "install-bundle", "--foreground"] + (["--force"] if a.force else []) + ["--", ap]
+        run_out("systemd-run", "--unit", "unitotem-update-install-bundle", "--collect", "--quiet", "-p", "Nice=19", "-p", "IOSchedulingClass=idle", *cmd)
+    except BaseException:
+        if removable:
+            try: os.unlink(ap)
+            except OSError: pass
+        raise
+    return 0, {"started": True, "unit": "unitotem-update-install-bundle"}
 
 
 def slot_check(conf, new, st):
@@ -1515,6 +1677,7 @@ def cmd_repair(a, conf):
         return do_repair(a, conf)
     if op_running(conf):
         return 0, {"repaired": False, "reason": "another operation is running"}
+    clean_uploads(conf)
     cmd = [sys.executable, os.path.abspath(__file__), "--json", "repair", "--foreground"] + (["--auto"] if a.auto else []) + (["--force"] if a.force else [])
     # idle class and lowest CPU priority: this runs next to the kiosk page and must never be noticed
     run_out("systemd-run", "--unit", "unitotem-update-repair", "--collect", "--quiet", "-p", "Nice=19", "-p", "IOSchedulingClass=idle",
@@ -2293,6 +2456,8 @@ def main():
         sp.add_parser(n)
     f = sp.add_parser("fetch"); f.add_argument("--foreground", action="store_true"); f.add_argument("--force", action="store_true")
     f.add_argument("--accept-changes", help="accepted and ignored: the current slot is never modified")
+    ib = sp.add_parser("install-bundle"); ib.add_argument("--foreground", action="store_true"); ib.add_argument("--force", action="store_true")
+    ib.add_argument("file")
     po = sp.add_parser("policy"); po.add_argument("--set-mode", dest="set_mode", choices=AUTO_MODES); po.add_argument("--time")
     au = sp.add_parser("auto"); au.add_argument("--now", action="store_true", help="skip the settle delay and the check rate limit")
     sp.add_parser("reboot")
@@ -2302,7 +2467,7 @@ def main():
         x = sp.add_parser(n); x.add_argument("--reboot", action="store_true"); x.add_argument("--stage", action="store_true", help="apply: arm without rebooting (Raspberry too)")
     a = ap.parse_args()
     conf = load_conf()
-    table = {"status": cmd_status, "check": cmd_check, "fetch": cmd_fetch, "apply": cmd_apply, "confirm": cmd_confirm,
+    table = {"status": cmd_status, "check": cmd_check, "fetch": cmd_fetch, "install-bundle": cmd_install_bundle, "apply": cmd_apply, "confirm": cmd_confirm,
              "boot-ok": cmd_boot_ok, "rollback": cmd_rollback, "cancel": cmd_cancel, "repair": cmd_repair, "policy": cmd_policy, "auto": cmd_auto, "reboot": cmd_reboot,
              "boot-pictures": cmd_boot_pictures}
     try:
