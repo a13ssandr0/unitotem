@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### Manager
+- An uploaded update refused at once (not newer, damaged bundle, wrong architecture) is told as `update.failed` with the updater's text: the watcher now waits for the result of a run the manager started instead of only reporting runs it saw in progress.
 - Updates page: the button "Upload" next to "Check updates" sends one signed update bundle (`POST /update/upload`, raw body streamed to the updater's upload folder, at most 4 GiB, free space checked first, one at a time) and the updater installs it with `install-bundle`; the Raspberry Pi card's "Check" compares with the running system and "Check online" with the Raspberry Pi archive (`Settings/Firmware/check(source)`), the offered update is tagged System or Online.
 - The action buttons of the Updates and Raspberry Pi cards wrap on narrow screens ("Download" was cut off at 375 px).
 - The "Reconnecting..." overlay shows only after 2 s without a connection and the socket retries after 0.5 s, doubling up to 3 s (a browser network change dropped the websocket and flashed the overlay for a moment).
