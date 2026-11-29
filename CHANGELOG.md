@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### Manager
+- Updates page: slots, firmware and EEPROM in one card (a "Raspberry Pi" group under the slots, "Update firmware" inside it) with one "Check updates" button that looks for a new system and for newer firmware and EEPROM in the archive; the rows are two lines on narrow screens.
 - The Raspberry Pi card compares with the running system by itself (one check per start of the manager when none is cached) and has one button, "Check updates", which looks in the Raspberry Pi archive; the system source no longer offers the package over a newer firmware set left by an online update.
 - Web UI: one Material Design linear progress indicator (thin rounded track, label and percentage outside the bar); the running operation or upload shows in the app bar (a ring below 1280 px) and no longer as a pop-up or a bell entry; the Updates page warns, in a Markdown-style call-out, when the running slot is older than the other one (kept while an operation runs); the notification icons have no extra space; the theme (light / automatic / dark), Restart, Suspend and Power off moved into the user menu above Logout.
 - The bar and the Updates page of an uploaded bundle are titled "Installing the update file" for the whole run (the manager carries the flag in `Settings/Update/status`).
