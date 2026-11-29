@@ -146,6 +146,10 @@ Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware
 - Pair swap: `start4.elf` and `fixup4.dat` of the previous package replaced by hand (`.bak`, `.new`, verified, rename): the board boots (`vcgencmd version` shows the older build), `status` gives `custom` true with `package`. `check` then `apply --files` restores the package files in one run, writes the json with the hashes, `installed` = package version again, `custom` false; one restart boots on the restored files. SD writes about 5 MB per swap.
 - Leftovers after a flash, seen on a field Pi 4 (image without the drop-in, stock `rpi-eeprom-update.service`, which failed with exit 2 at that boot): `pieeprom.upd`, `pieeprom.sig`, `RECOVERY.000` stayed on the FAT, the EEPROM already was the staged build, and the former rule (`pieeprom.upd` present) kept `pending` and the card's "Restart to finish" chip on. On the test Pi 4 above, where the boot run of the unit succeeded, none stayed: the unit's `rpi-eeprom-update` removed them (inferred, its journal was empty).
 - After a successful boot run of `rpi-eeprom-update.service` the FAT stayed mounted read-write: the unit is a oneshot that stays active, so `ExecStopPost` never ran; fixed with `ExecStartPost`.
+- Image 2026.12~dev8 on a Pi 4 and a Pi 3: the card, `Update and restart?` with the automatic restart, the boot FAT read-only after the unit's run (the stock unit has `RemainAfterExit=true`).
+- Forced EEPROM downgrade on a Pi 4: `rpi-eeprom-update -f <older image>` refuses ("Bootloader downgrade refused") without `-y`; with `-y` it stages `pieeprom.upd`, `pieeprom.sig`, `recovery.bin`; one restart flashes it (bootloader 2026-05-17); `status` shows no pending update (the staged build is older than the installed one, as designed).
+- EEPROM update through the card on that Pi 4 (2026-05-17 -> 2026-10-30): "Update available", `Update and restart?`, progress (downloading, preparing), the chip "Restart pending" while the manager restarts the device, one restart, then "EEPROM 2026-10-30" with no chip and no file left on the FAT (about 75 s from the click to the page back). The boot unit's `rpi-eeprom-update -s -a` stages nothing for the default release (the policy of `-s`, see below), so the card is the update path.
+- `cleanup` called by the boot helper: leftovers of a flash (`pieeprom.upd`, `pieeprom.sig`, `RECOVERY.000`, installed build equal to the staged one) with `rpi-eeprom-update` replaced by a failing command (`UNITOTEM_EEPROM_TOOL=/bin/false`): the helper exits 1 with a warning and the three files are removed. The stock unit exited 2 at the flash boot on a field Pi 4 and left them (inferred: its `removePreviousUpdates` fails on the read-only FAT, see below).
 
 ## Not covered
 
@@ -155,9 +159,7 @@ Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware
 - Replay of an old signed InRelease (no `Valid-Until`).
 - Power cut between the two files of a pair, on hardware.
 - The bootloader's flash on a real Pi 5.
-- Why the stock `rpi-eeprom-update.service` exited 2 on the field Pi 4 (no journal output).
-- `cleanup` called by the boot helper on a device (the helper change needs an image).
-- An image built with the recorded firmware json, and a newer firmware than the package (the archive and the package carried the same version).
+- A firmware newer than the package (the archive and the package carried the same version).
 
 ## Automatic EEPROM staging (arm64 image)
 
