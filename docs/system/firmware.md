@@ -1,6 +1,6 @@
 # Raspberry Pi firmware and EEPROM
 
-`unitotem-firmware` (`unitotem/files/unitotem-firmware`, python3, root, installed as `/usr/sbin/unitotem-firmware`) reads the state of the boot firmware and of the EEPROM, fetches the Raspberry Pi archive, and swaps the firmware files of the boot FAT and stages the EEPROM update. The manager card on the Updates page drives it: [manager/node-system.md](../manager/node-system.md). Raspberry Pi only: any other device reports `kind: none`.
+`unitotem-firmware` (`unitotem/files/unitotem-firmware`, python3, root, installed as `/usr/sbin/unitotem-firmware`) reads the state of the boot firmware and of the EEPROM, compares them with the packages of the running system (offline) or with the Raspberry Pi archive, and swaps the firmware files of the boot FAT and stages the EEPROM update. The manager card on the Updates page drives it: [manager/node-system.md](../manager/node-system.md). Raspberry Pi only: any other device reports `kind: none`.
 
 ## Reads
 
@@ -27,10 +27,22 @@
 
 ## Sources
 
+`check [--source system|archive]`, default `system`. The source is cached with the check (`source`) and `apply` uses it.
+
+### `system` (default, offline)
+
+The image carries `raspi-firmware` and `rpi-eeprom`; their files are the reference, as in Debian/Raspberry Pi OS (the packaged files are copied, not downloaded). No network, no gpg chain: the files come from the signed system image. The size and format checks stay (`bad-package`: exact image size, build timestamp present, `raspi-firmware` not installed, files missing, no EEPROM tree).
+- Firmware: `UNITOTEM_FW_PKGDIR` files, version from `package_version` (dpkg status). A pair or `bootcode.bin` is an update when the FAT file differs from the package file; only files present on the FAT, pairs swapped whole.
+- EEPROM (pi4, pi5): newest `pieeprom-YYYY-MM-DD.bin` of exact size in `UNITOTEM_FW_EEPROM_DIR/bootloader-2711|2712/<channel>/` (channel as in Reads), its `recovery.bin`, on pi4 the newest `vl805-<hex>.bin`, and `rpi-eeprom-config` from `UNITOTEM_FW_EEPROM_CONFIG_BIN`. `eeprom.available` is the image date; `update` when its build timestamp is newer than the installed one (an older image is never an update).
+- Files are copied into a private `0700` directory (regular files only, `O_EXCL`), then staged by the code of the archive path.
+- Newer versions than the image: the archive source.
+
+### `archive` (online, explicit)
+
 - Only `https://archive.raspberrypi.com/debian` (`UNITOTEM_FW_BASE_URL`). Any other scheme is refused, also on a redirect (`insecure-url`).
 - Packages: `raspi-firmware` (arm64 or all; ships `usr/lib/raspi-firmware/`) and `rpi-eeprom` (ships the EEPROM images and `usr/bin/rpi-eeprom-config`). Trixie ships `raspi-firmware`, not `raspberrypi-bootloader`.
 
-## Verification chain
+## Verification chain (`archive` source)
 
 1. `dists/<suite>/InRelease` (at most 1 MiB) is checked by `gpgv --homedir <private dir> --keyring <keyring> --status-fd 1`. The run needs exit 0 and a `GOODSIG` line (`bad-signature`). The keyring is `UNITOTEM_FW_KEYRING`, else the first existing of `/etc/apt/trusted.gpg.d/raspberrypi.gpg` and `/usr/share/keyrings/raspberrypi-archive-keyring.gpg` (`no-keyring`). `gpgv` is in `unitotem/locks/arm64.lock` and `amd64.lock`.
 2. The `SHA256:` section of the signed text gives size and SHA-256 of each index. `main/binary-arm64/Packages.xz` is preferred over `.gz`. Index: at most 8 MiB as downloaded, length and SHA-256 must match (`hash-mismatch`).
@@ -57,7 +69,7 @@ Plan: a pair is swapped only when both its files exist on the FAT and one of the
 4. Power blockers are checked again (`blocked`).
 5. Each old file is copied to `<name>.bak` (`replace_file`, so a `.bak` exists before its name is changed).
 6. Each `<name>.new` is renamed over `<name>` with `os.replace`, directory fsync after each. A name is never absent.
-7. `unitotem-firmware.json` on the FAT is written (`version`, `installed_at`, `files`). The cached check gets `update: false`.
+7. `unitotem-firmware.json` on the FAT is written (`version` = package version for `system`, archive version for `archive`; `installed_at`; `files`). The cached check gets `update: false`.
 
 Failure in steps 5-6 (`swap-failed`): the replaced names are restored from their `.bak` in reverse order (`rolled_back` in the error). The `.bak` files created by this run are removed when every restore succeeded.
 
@@ -72,7 +84,7 @@ Risk window: the two files of one pair can differ for a few milliseconds (`start
 - `not-writable`: `/boot/firmware` is neither a mount point nor writable. The image mounts the FAT read-only (fstab): `apply` remounts it read-write for the swap and the EEPROM staging, then `sync` and read-only again (`bootfs_rw`, as `unitotem-update`); a failed remount is `not-writable`.
 - `busy`: an operation holds the lock.
 
-Other refusals: `no-eeprom` (Pi 3 has no EEPROM), `unsupported` (not a Pi), `nothing-to-do` (cached check shows no update), `busy` (exit 12).
+Other refusals: `no-check` (exit 10, no cached check: `apply` needs one, it stages from the cached source), `no-eeprom` (Pi 3 has no EEPROM), `unsupported` (not a Pi), `nothing-to-do` (cached check shows no update), `busy` (exit 12).
 
 ## EEPROM (`apply --eeprom`, pi4 and pi5)
 
@@ -97,15 +109,15 @@ Every answer is one JSON object on the last line of stdout. Errors: `{"error": t
 
 Exit codes: `0` ok or update available; `10` nothing to do; `12` operation already running; `14` blocked (apply start); `2` failed; `127` absent (shell).
 
-`status` (no network): `kind` (`pi` or `none`), `supported`, `model`, `family` (`pi3|pi4|pi5`), `op` (`check|apply|null`), `phase`, `percent`, `error`, `throttled` (`0x..`), `under_voltage`, `files` (`installed`, `custom`, `package`, `available`, `update`, `pairs`, `bak`), `eeprom` (`installed`, `available`, `update`, `pending`, `channel`; `null` on pi3 and on `kind: none`), `blockers`, `checked_at`, `reboot_required`. `kind: none` answers only `kind`, `supported: false`.
+`status` (no network): `kind` (`pi` or `none`), `supported`, `model`, `family` (`pi3|pi4|pi5`), `op` (`check|apply|null`), `phase`, `percent`, `error`, `throttled` (`0x..`), `under_voltage`, `files` (`installed`, `custom`, `package`, `available`, `update`, `source`, `pairs`, `bak`), `eeprom` (`installed`, `available`, `update`, `source`, `pending`, `channel`; `null` on pi3 and on `kind: none`), `blockers`, `checked_at`, `reboot_required`. `kind: none` answers only `kind`, `supported: false`.
 
-`check` (network, at most 120 s): `{"checked": true, "files": {...}, "eeprom": {...}|null, "checked_at": N}`, exit 0 when an update exists, 10 when none.
+`check [--source system|archive]` (`archive`: network, at most 120 s; `system`: offline): `{"checked": true, "files": {...}, "eeprom": {...}|null, "checked_at": N}`, exit 0 when an update exists, 10 when none. `files.source` and `eeprom.source` are `system` or `archive` (the source of the cached check, `null` in `status` when none is cached).
 
 `apply [--files] [--eeprom]`: no flag means both that apply (EEPROM not on pi3). Returns at once: `{"started": true, "op": "apply", "files": bool, "eeprom": bool}`, or exit 14 `blocked` with `blockers`, 12 `busy`, 10 `nothing-to-do`. The run is detached: `systemd-run --unit unitotem-firmware-apply --collect --quiet -p Nice=19 -p IOSchedulingClass=idle`, at most 900 s. It never reboots.
 
-Progress file `/run/unitotem-firmware.progress`, one JSON line replaced atomically: `{"op", "phase", "percent", "state": running|done|failed, "error", "reboot_required"}`. Phases and percents of the fetch and verify part (check and apply): `fetch` 10, `verify` 40, `fetch` 60, `stage` 75. Apply then: `stage` 80, `verify` 85, `swap` 90, `eeprom` 95, `done` 100 (check ends at `done` 100 after the fetch part). Status reads `op` only while the lock is held.
+Progress file `/run/unitotem-firmware.progress`, one JSON line replaced atomically: `{"op", "phase", "percent", "state": running|done|failed, "error", "reboot_required"}`. Phases and percents of the fetch and verify part (`archive` check and apply): `fetch` 10, `verify` 40, `fetch` 60, `stage` 75. The `system` source has no fetch: `stage` 50 (check), `stage` 20 (apply). Apply then: `stage` 80, `verify` 85, `swap` 90, `eeprom` 95, `done` 100 (check ends at `done` 100 after the fetch part). Status reads `op` only while the lock is held.
 
-Error codes: `insecure-url`, `network`, `timeout`, `too-large`, `verify-failed`, `bad-signature`, `bad-release`, `hash-mismatch`, `no-suite`, `no-keyring`, `package-missing`, `package-ambiguous`, `unsafe-filename`, `bad-version`, `bad-package`, `size-mismatch`, `unsupported-package`, `unsafe-member`, `blocked`, `swap-failed` (`rolled_back`), `eeprom-config`, `start-failed`, `busy`, `nothing-to-do`, `unsupported`, `no-eeprom`, `io`.
+Error codes: `no-check`, `insecure-url`, `network`, `timeout`, `too-large`, `verify-failed`, `bad-signature`, `bad-release`, `hash-mismatch`, `no-suite`, `no-keyring`, `package-missing`, `package-ambiguous`, `unsafe-filename`, `bad-version`, `bad-package`, `size-mismatch`, `unsupported-package`, `unsafe-member`, `blocked`, `swap-failed` (`rolled_back`), `eeprom-config`, `start-failed`, `busy`, `nothing-to-do`, `unsupported`, `no-eeprom`, `io`.
 
 Caps and budgets:
 
@@ -134,9 +146,9 @@ Permission section `Settings/Firmware` (admin, plugin `unitotem_node`, class `Fi
 
 ## Tests
 
-`python3 tools/release/test_firmware.py`: 171 passed, 0 failed (2026-11-28). A fake archive with a real gpg key, clearsigned InRelease, gzip and xz indexes and ar `.deb` files; `http_get` replaced by a fake. Every path redirected through the variables below; the test checks that `/etc/unitotem/users.json` and the real `/run` and `/boot` firmware files are unchanged.
+`python3 tools/release/test_firmware.py`: 202 passed, 0 failed (2026-11-29). A fake system tree (package directory, EEPROM tree, dpkg status) for the `system` source; a fake archive with a real gpg key, clearsigned InRelease, gzip and xz indexes and ar `.deb` files; `http_get` replaced by a fake. Every path redirected through the variables below; the test checks that `/etc/unitotem/users.json` and the real `/run` and `/boot` firmware files are unchanged.
 
-Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware], `UNITOTEM_FW_RUN` [/run], `UNITOTEM_FW_STATE` [/var/lib/unitotem-firmware, reserved, unused], `UNITOTEM_FW_DT` [/proc/device-tree], `UNITOTEM_FW_DPKG_STATUS` [/var/lib/dpkg/status], `UNITOTEM_FW_PKGDIR` [/usr/lib/raspi-firmware], `UNITOTEM_FW_KEYRING` [first existing keyring], `UNITOTEM_FW_VCGENCMD` [/usr/bin/vcgencmd], `UNITOTEM_FW_UPDATE` [/usr/sbin/unitotem-update], `UNITOTEM_FW_EEPROM_CONF` [/etc/default/rpi-eeprom-update], `UNITOTEM_FW_OS_RELEASE` [/etc/os-release], `UNITOTEM_FW_APT_SOURCES` [/etc/apt/sources.list.d], `UNITOTEM_FW_BASE_URL` [https://archive.raspberrypi.com/debian].
+Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware], `UNITOTEM_FW_RUN` [/run], `UNITOTEM_FW_STATE` [/var/lib/unitotem-firmware, reserved, unused], `UNITOTEM_FW_DT` [/proc/device-tree], `UNITOTEM_FW_DPKG_STATUS` [/var/lib/dpkg/status], `UNITOTEM_FW_PKGDIR` [/usr/lib/raspi-firmware], `UNITOTEM_FW_EEPROM_DIR` [/usr/lib/firmware/raspberrypi], `UNITOTEM_FW_EEPROM_CONFIG_BIN` [/usr/bin/rpi-eeprom-config], `UNITOTEM_FW_KEYRING` [first existing keyring], `UNITOTEM_FW_VCGENCMD` [/usr/bin/vcgencmd], `UNITOTEM_FW_UPDATE` [/usr/sbin/unitotem-update], `UNITOTEM_FW_EEPROM_CONF` [/etc/default/rpi-eeprom-update], `UNITOTEM_FW_OS_RELEASE` [/etc/os-release], `UNITOTEM_FW_APT_SOURCES` [/etc/apt/sources.list.d], `UNITOTEM_FW_BASE_URL` [https://archive.raspberrypi.com/debian].
 
 ## Measured on hardware (2026-11-28, Pi 4 8 GB, image 2026.12~dev7, tool bind-mounted from `/run`)
 

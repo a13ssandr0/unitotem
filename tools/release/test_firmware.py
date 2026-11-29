@@ -275,7 +275,9 @@ class Lab:
         return dict(BOOT=self.boot, RUN=self.run, STATE=self.state, DT=self.dt, KEYRING=self.keyring,
                     VCGENCMD=self.vc, UPDATE=self.upd, EEPROM_CONF=os.path.join(self.td, "no-eeprom-conf"),
                     OS_RELEASE=self.osrel, APT_SOURCES=os.path.join(self.td, "no-sources"),
-                    DPKG_STATUS=os.path.join(self.td, "dpkg-status"), PKGDIR=os.path.join(self.td, "raspi-firmware"))
+                    DPKG_STATUS=os.path.join(self.td, "dpkg-status"), PKGDIR=os.path.join(self.td, "raspi-firmware"),
+                    EEPROM_DIR=os.path.join(self.td, "eeprom-tree"),
+                    EEPROM_CONFIG_BIN=os.path.join(self.td, "rpi-eeprom-config"))
 
     def fat(self, files):
         for name, data in files.items():
@@ -416,7 +418,7 @@ def test_check(lab_dir, gh, fpr, keyring):
     repo = Repo(gh, fpr)
     with fake_net(FakeNet(repo.routes)) as net, env(**lab.env()):
         try:
-            rc, out = F.cmd_check(F.conf())
+            rc, out = F.cmd_check(F.conf(), "archive")
         except F.Fail as e:
             rc, out = None, {"error": str(e)}
     check("check (identical FAT): rc 10 nothing to do", rc == 10, str(out))
@@ -447,7 +449,7 @@ def test_check(lab_dir, gh, fpr, keyring):
     files["start4.elf"] = b"old start4"
     lab.fat(files)
     with fake_net(FakeNet(repo.routes)), env(**lab.env()):
-        rc, out = F.cmd_check(F.conf())
+        rc, out = F.cmd_check(F.conf(), "archive")
     check("check (old start4.elf): rc 0 update available", rc == 0 and out["files"]["update"] is True, str(out))
     check("check: eeprom update true when older than image", out["eeprom"]["update"] is True, str(out["eeprom"]))
 
@@ -455,20 +457,20 @@ def test_check(lab_dir, gh, fpr, keyring):
     lab = lab_for("pi3", model="Raspberry Pi 3 Model B Plus Rev 1.3")
     lab.fat(fat_same())
     with fake_net(FakeNet(repo.routes)) as net, env(**lab.env()):
-        rc, out = F.cmd_check(F.conf())
+        rc, out = F.cmd_check(F.conf(), "archive")
     check("Pi 3 check: eeprom null", out["eeprom"] is None, str(out))
     check("Pi 3 check: rpi-eeprom not requested", f"{BASE}/{EE_FN}" not in net.calls, str(net.calls))
 
     # non-Pi: refused before any request
     lab = lab_for("pc", model="Intel NUC")
     with fake_net(FakeNet(repo.routes)) as net, env(**lab.env()):
-        expect_fail("check on a non-Pi is refused", "unsupported", lambda: F.cmd_check(F.conf()))
+        expect_fail("check on a non-Pi is refused", "unsupported", lambda: F.cmd_check(F.conf(), "archive"))
     check("non-Pi check: no request made", net.calls == [])
 
     # failed check writes the failed progress state with the error code
     lab = lab_for("failed")
     with fake_net(FakeNet({})), env(**lab.env()):
-        expect_fail("network failure reported", "network", lambda: F.cmd_check(F.conf()))
+        expect_fail("network failure reported", "network", lambda: F.cmd_check(F.conf(), "archive"))
     with open(os.path.join(lab.run, "unitotem-firmware.progress")) as f:
         prog = json.load(f)
     check("failed check: progress state failed with error_code",
@@ -483,7 +485,7 @@ def test_check(lab_dir, gh, fpr, keyring):
     with open(os.path.join(lab.run, "unitotem-firmware.lock"), "a+") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with fake_net(FakeNet(repo.routes)) as net, env(**lab.env()):
-            e = expect_fail("check refused while busy", "busy", lambda: F.cmd_check(F.conf()))
+            e = expect_fail("check refused while busy", "busy", lambda: F.cmd_check(F.conf(), "archive"))
     check("busy: rc 12", e is not None and e.rc == 12)
     check("busy: no request made", net.calls == [])
 
@@ -494,7 +496,7 @@ def test_refusals(lab_dir, gh, fpr, keyring):
         lab.fat(fat_same())
         net = FakeNet(repo.routes)
         with fake_net(net), env(**lab.env()):
-            return F.cmd_check(F.conf()), net
+            return F.cmd_check(F.conf(), "archive"), net
 
     # forged signature: text changed after signing
     repo = Repo(gh, fpr)
@@ -570,7 +572,7 @@ def test_refusals(lab_dir, gh, fpr, keyring):
     lab = Lab(os.path.join(lab_dir, "http"), keyring=keyring, installed_ts=TS_NEW)
     net = FakeNet({})
     with fake_net(net), env(**lab.env(), BASE_URL="http://archive.raspberrypi.com/debian"):
-        expect_fail("check with an http base URL refused", "insecure-url", lambda: F.cmd_check(F.conf()))
+        expect_fail("check with an http base URL refused", "insecure-url", lambda: F.cmd_check(F.conf(), "archive"))
     check("http base: no request made", net.calls == [])
     expect_fail("http_get refuses http://", "insecure-url", lambda: F.http_get("http://example.invalid/x", 10))
     req = urllib.request.Request("https://example.invalid/a")
@@ -584,7 +586,7 @@ def test_eeprom_and_status_after(lab_dir, gh, fpr, keyring):
               installed_ts=TS_NEW)
     lab.fat(fat_same())
     with fake_net(FakeNet(repo.routes)), env(**lab.env()):
-        rc, out = F.cmd_check(F.conf())
+        rc, out = F.cmd_check(F.conf(), "archive")
     check("Pi 5 check: eeprom row, pieeprom picked from bootloader-2712", out["eeprom"]["available"] == F.iso_date(TS_NEW)
           and rc == 10, str(out))
     # apply-like stage: the FAT changes, status compares the cache with the live FAT
@@ -656,8 +658,8 @@ def old_fat():
             "fixup4.dat": b"old fixup4", "bootcode.bin": b"old bootcode", "config.txt": b"hdmi_group=2\n"}
 
 
-def write_cache(lab, firmware_update, eeprom_update):
-    cache = {"checked_at": 1, "firmware": {"version": FW_VER, "update": firmware_update, "files": []},
+def write_cache(lab, firmware_update, eeprom_update, source="archive"):
+    cache = {"checked_at": 1, "source": source, "firmware": {"version": FW_VER, "update": firmware_update, "files": []},
              "eeprom": {"version": "2026-10-30", "build_timestamp": TS_NEW, "channel": "default",
                         "package": EE_VER, "files": [], "update": eeprom_update}}
     with open(os.path.join(lab.run, "unitotem-firmware.check.json"), "w") as f:
@@ -714,17 +716,24 @@ def test_apply_parent(lab_dir, keyring):
         rc, out = run_main(["--json", "apply", "--eeprom"], lab)
     check("apply --eeprom on Pi 3: no-eeprom", rc == 2 and out["error_code"] == "no-eeprom", str(out))
 
-    lab = Lab(os.path.join(lab_dir, "p-start"), keyring=keyring, installed_ts=TS_OLD)
+    lab = Lab(os.path.join(lab_dir, "p-nocheck"), keyring=keyring, installed_ts=TS_OLD)
     with fake_start([]) as calls:
         rc, out = run_main(["--json", "apply"], lab)
-    check("apply started (no cache): rc 0 with both targets",
+    check("apply without a cached check: refused no-check, nothing started",
+          rc == 10 and out["error_code"] == "no-check" and calls == [], str(out))
+
+    lab = Lab(os.path.join(lab_dir, "p-start"), keyring=keyring, installed_ts=TS_OLD)
+    write_cache(lab, firmware_update=True, eeprom_update=True)
+    with fake_start([]) as calls:
+        rc, out = run_main(["--json", "apply"], lab)
+    check("apply started (cached check): rc 0 with both targets",
           rc == 0 and out == {"started": True, "op": "apply", "files": True, "eeprom": True}, str(out))
     argv = calls[0] if calls else []
     check("apply start: systemd-run unit, Nice and idle I/O",
           argv[:9] == ["systemd-run", "--unit", "unitotem-firmware-apply", "--collect", "--quiet",
                        "-p", "Nice=19", "-p", "IOSchedulingClass=idle"], str(argv))
     check("apply start: child runs the foreground apply with both flags",
-          argv[-5:] == ["--json", "apply", "--foreground", "--files", "--eeprom"], str(argv))
+          argv[-7:] == ["--json", "apply", "--foreground", "--source", "archive", "--files", "--eeprom"], str(argv))
     check("apply start: no shell (argv list ends with the flags)", all(isinstance(x, str) for x in argv))
 
     lab = Lab(os.path.join(lab_dir, "p-fw-only"), keyring=keyring, installed_ts=TS_NEW)
@@ -735,6 +744,7 @@ def test_apply_parent(lab_dir, keyring):
           out == {"started": True, "op": "apply", "files": True, "eeprom": False}, str(out))
 
     lab = Lab(os.path.join(lab_dir, "p-pi3"), model="Raspberry Pi 3 Model B Plus Rev 1.3", keyring=keyring)
+    write_cache(lab, firmware_update=True, eeprom_update=False)
     with fake_start([]) as calls:
         rc, out = run_main(["--json", "apply"], lab)
     check("apply on Pi 3 without flags: files only", out.get("eeprom") is False and out.get("files") is True, str(out))
@@ -746,7 +756,7 @@ def test_apply_swap(lab_dir, gh, fpr, keyring):
     lab.fat(old_fat())
     before = fat_state(lab.boot)
     with fake_net(FakeNet(repo.routes)), env(**lab.env()):
-        rc, out = F.cmd_check(F.conf())
+        rc, out = F.cmd_check(F.conf(), "archive")
     check("swap: check reports the files update", rc == 0 and out["files"]["update"] is True, str(out))
     rc, out = run_main(["--json", "apply", "--foreground", "--files"], lab, repo.routes)
     check("swap: rc 0", rc == 0, str(out))
@@ -1172,6 +1182,212 @@ def test_bootfs_remount():
 
 
 
+def system_tree(lab, family="pi4", fw_content=None, ts=TS_NEW, channel="default"):
+    """Packages of the running system: dpkg status, raspi-firmware files, rpi-eeprom images and the config tool."""
+    dpkg_status(lab)
+    pkg_dir(lab, fw_content)
+    d = os.path.join(lab.td, "eeprom-tree", F.EE_DIR[family], channel)
+    os.makedirs(d, exist_ok=True)
+    for n, data in (("pieeprom-2026-09-23.bin", image(F.EE_SIZE[family], TS_OLD)),
+                    ("pieeprom-2026-10-30.bin", image(F.EE_SIZE[family], ts)),
+                    ("recovery.bin", b"R" * 100), ("vl805-000138c0.bin", b"V" * 100)):
+        with open(os.path.join(d, n), "wb") as f:
+            f.write(data)
+    with open(os.path.join(lab.td, "rpi-eeprom-config"), "wb") as f:
+        f.write(FAKE_TOOL)
+
+
+def system_check(lab):
+    with env(**lab.env()):
+        return F.cmd_check(F.conf(), "system")
+
+
+def test_system_source(lab_dir, keyring):
+    NEWFW = {n: f"firmware {n} 2026-11".encode() * 7 for n in F.FW_NAMES}
+    # update available: FAT holds an older release and the older EEPROM; no network is touched
+    lab = Lab(os.path.join(lab_dir, "sys-upd"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(old_fat())
+    system_tree(lab)
+    with fake_net(FakeNet({})) as net:
+        rc, out = system_check(lab)
+    check("system check (update available): rc 0, no network call", rc == 0 and net.calls == [], str(out))
+    check("system check: files from the package version", out["files"]["available"] == FW_VER
+          and out["files"]["update"] is True, str(out["files"]))
+    check("system check: source system in files and eeprom", out["files"]["source"] == "system"
+          and out["eeprom"]["source"] == "system", str(out))
+    check("system check: eeprom is the newest image of the tree",
+          out["eeprom"]["available"] == F.iso_date(TS_NEW) and out["eeprom"]["update"] is True
+          and out["eeprom"]["installed"] == F.iso_date(TS_OLD), str(out["eeprom"]))
+    with open(os.path.join(lab.run, "unitotem-firmware.check.json")) as f:
+        cache = json.load(f)
+    check("system check: source cached, per-file table, no path", cache["source"] == "system"
+          and all("/" not in x["name"] for x in cache["firmware"]["files"])
+          and sorted(x["name"] for x in cache["eeprom"]["files"])
+          == ["pieeprom-2026-10-30.bin", "recovery.bin", "vl805-000138c0.bin"], str(cache))
+    with env(**lab.env()):
+        _, st = F.cmd_status(F.conf())
+    check("status reports the cached source", st["files"]["source"] == "system" and st["eeprom"]["source"] == "system")
+    lab0 = Lab(os.path.join(lab_dir, "sys-nocache"), keyring=keyring)
+    with env(**lab0.env()):
+        _, st = F.cmd_status(F.conf())
+    check("status without a check: source null", st["files"]["source"] is None and st["eeprom"]["source"] is None)
+
+    # up to date
+    lab = Lab(os.path.join(lab_dir, "sys-same"), keyring=keyring, installed_ts=TS_NEW)
+    lab.fat(fat_same())
+    system_tree(lab)
+    rc, out = system_check(lab)
+    check("system check (up to date): rc 10, both false", rc == 10 and out["files"]["update"] is False
+          and out["eeprom"]["update"] is False, str(out))
+
+    # EEPROM older than the installed one
+    lab = Lab(os.path.join(lab_dir, "sys-older"), keyring=keyring, installed_ts=TS_NEW + 86400)
+    lab.fat(fat_same())
+    system_tree(lab)
+    rc, out = system_check(lab)
+    check("system check (installed EEPROM newer): no update", rc == 10 and out["eeprom"]["update"] is False, str(out))
+
+    # Pi 3: files only
+    lab = Lab(os.path.join(lab_dir, "sys-pi3"), model="Raspberry Pi 3 Model B Plus Rev 1.3", keyring=keyring)
+    lab.fat(old_fat())
+    system_tree(lab)
+    rc, out = system_check(lab)
+    check("system check (Pi 3): files only, eeprom null", rc == 0 and out["eeprom"] is None
+          and out["files"]["source"] == "system" and out["files"]["update"] is True, str(out))
+
+    # Pi 5: 2712 tree
+    lab = Lab(os.path.join(lab_dir, "sys-pi5"), model="Raspberry Pi 5 Model B Rev 1.0", keyring=keyring,
+              installed_ts=TS_OLD)
+    lab.fat(fat_same())
+    system_tree(lab, "pi5")
+    rc, out = system_check(lab)
+    check("system check (Pi 5): EEPROM from bootloader-2712", rc == 0 and out["eeprom"]["update"] is True
+          and out["eeprom"]["source"] == "system", str(out))
+
+    # latest channel is read from the EEPROM configuration
+    lab = Lab(os.path.join(lab_dir, "sys-latest"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(fat_same())
+    system_tree(lab, ts=TS_NEW + 86400, channel="latest")
+    conf = os.path.join(lab.td, "rpi-eeprom-update")
+    with open(conf, "w") as f:
+        f.write("FIRMWARE_RELEASE_STATUS=latest\n")
+    e = lab.env(); e["EEPROM_CONF"] = conf
+    with env(**e):
+        rc, out = F.cmd_check(F.conf(), "system")
+    check("system check: channel latest tree used", out["eeprom"]["channel"] == "latest"
+          and out["eeprom"]["available"] == F.iso_date(TS_NEW + 86400), str(out["eeprom"]))
+
+    # package and image checks
+    lab = Lab(os.path.join(lab_dir, "sys-nopkg"), keyring=keyring)
+    system_tree(lab)
+    os.remove(os.path.join(lab.td, "dpkg-status"))
+    with env(**lab.env()):
+        expect_fail("system check without raspi-firmware: bad-package", "bad-package", lambda: F.cmd_check(F.conf(), "system"))
+    lab = Lab(os.path.join(lab_dir, "sys-badsize"), keyring=keyring)
+    system_tree(lab)
+    with open(os.path.join(lab.td, "eeprom-tree", "bootloader-2711", "default", "pieeprom-2026-10-30.bin"), "wb") as f:
+        f.write(b"BUILD_TIMESTAMP=1\n")
+    with env(**lab.env()):
+        # the bad-size image is skipped, the older exact-size one is used
+        rc, out = F.cmd_check(F.conf(), "system")
+    check("system check: wrong-size image ignored", out["eeprom"]["available"] == F.iso_date(TS_OLD), str(out))
+    lab = Lab(os.path.join(lab_dir, "sys-nots"), keyring=keyring)
+    system_tree(lab)
+    for n in ("pieeprom-2026-09-23.bin", "pieeprom-2026-10-30.bin"):
+        with open(os.path.join(lab.td, "eeprom-tree", "bootloader-2711", "default", n), "wb") as f:
+            f.write(b"\0" * F.EE_SIZE["pi4"])
+    with env(**lab.env()):
+        expect_fail("system check: image without build timestamp", "bad-package", lambda: F.cmd_check(F.conf(), "system"))
+    lab = Lab(os.path.join(lab_dir, "sys-notree"), keyring=keyring)
+    system_tree(lab)
+    shutil.rmtree(os.path.join(lab.td, "eeprom-tree"))
+    with env(**lab.env()):
+        expect_fail("system check without EEPROM tree: bad-package", "bad-package", lambda: F.cmd_check(F.conf(), "system"))
+
+    # CLI default is system, --source archive is the network path
+    lab = Lab(os.path.join(lab_dir, "sys-cli"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(old_fat())
+    system_tree(lab)
+    rc, out = run_main(["--json", "check"], lab)
+    check("check without --source is the system source", rc == 0 and out["files"]["source"] == "system", str(out))
+
+    # apply from the cached system check: swap + EEPROM staging, no network
+    lab = Lab(os.path.join(lab_dir, "sys-apply"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(old_fat())
+    system_tree(lab)
+    os.makedirs(os.path.join(lab.run, "systemd", "system"))
+    cur = os.path.join(lab.td, "running.conf")
+    with open(cur, "w") as f:
+        f.write("BOOT_ORDER=0xf41\nWAKE_ON_GPIO=0\nPOWER_OFF_ON_HALT=0\n")
+    with raw_env({"FW_TEST_CUR_CONFIG": cur, "FW_TEST_ARGV_LOG": os.path.join(lab.td, "argv.log")}):
+        rc, _ = run_main(["--json", "check"], lab)
+        with fake_start([]) as calls:
+            rc, out = run_main(["--json", "apply"], lab)
+        check("apply after a system check: started, source passed to the run", rc == 0 and out["started"] is True
+              and calls and calls[0][-4:-2] == ["--source", "system"], str(out) + str(calls))
+        rc, out = run_main(["--json", "apply", "--foreground"], lab)
+    check("apply (system source): swapped and staged, no network", rc == 0 and LAST_NET.calls == []
+          and out["eeprom_staged"] is True and out["reboot_required"] is True
+          and sorted(out["swapped"]) == sorted(["start.elf", "fixup.dat", "start4.elf", "fixup4.dat", "bootcode.bin"]), str(out))
+    check("apply (system source): FAT carries the package files",
+          all(read_bytes_file(os.path.join(lab.boot, n)) == FW_CONTENT[n] for n in out["swapped"]))
+    check("apply (system source): user file untouched", read_bytes_file(os.path.join(lab.boot, "config.txt"))
+          == b"hdmi_group=2\n")
+    check("apply (system source): backups kept",
+          read_bytes_file(os.path.join(lab.boot, "start4.elf.bak")) == b"old start4")
+    meta = json.loads(read_bytes_file(os.path.join(lab.boot, "unitotem-firmware.json")))
+    check("apply (system source): json records the package version and hashes", meta["version"] == FW_VER
+          and meta["files"]["start4.elf"] == hashlib.sha256(FW_CONTENT["start4.elf"]).hexdigest(), str(meta))
+    upd = os.path.join(lab.boot, "pieeprom.upd")
+    check("apply (system source): EEPROM staged with the new build",
+          os.path.getsize(upd) == F.EE_SIZE["pi4"] and F.build_timestamp(upd) == TS_NEW
+          and read_bytes_file(os.path.join(lab.boot, "recovery.bin")) == b"R" * 100)
+    prog = read_progress_file(lab)
+    check("apply (system source): progress done", prog["state"] == "done" and prog["phase"] == "done"
+          and prog["percent"] == 100, str(prog))
+    with env(**lab.env()):
+        _, st = F.cmd_status(F.conf())
+    check("status after a system apply: installed = package, files update false",
+          st["files"]["installed"] == FW_VER and st["files"]["update"] is False and st["files"]["custom"] is False
+          and st["files"]["source"] == "system", str(st["files"]))
+
+    # progress phases of a system apply never include fetch
+    phases = []
+    lab = Lab(os.path.join(lab_dir, "sys-phases"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(old_fat())
+    system_tree(lab)
+    cur = os.path.join(lab.td, "running.conf")
+    with open(cur, "w") as f:
+        f.write("BOOT_ORDER=0xf41\nWAKE_ON_GPIO=0\nPOWER_OFF_ON_HALT=0\n")
+    orig = F.write_progress
+    F.write_progress = lambda c, **kw: (phases.append(kw.get("phase")), orig(c, **kw))[1]
+    try:
+        with raw_env({"FW_TEST_CUR_CONFIG": cur}):
+            run_main(["--json", "apply", "--foreground", "--source", "system"], lab)
+    finally:
+        F.write_progress = orig
+    check("apply (system source): phases stage, verify, swap, eeprom, done",
+          [p for i, p in enumerate(phases) if i == 0 or p != phases[i - 1]] == ["stage", "verify", "swap", "eeprom", "done"],
+          str(phases))
+
+
+def test_archive_source(lab_dir, gh, fpr, keyring):
+    repo = Repo(gh, fpr)
+    lab = Lab(os.path.join(lab_dir, "arc-src"), keyring=keyring, installed_ts=TS_OLD)
+    lab.fat(old_fat())
+    rc, out = run_main(["--json", "check", "--source", "archive"], lab, repo.routes)
+    check("archive check: network used, source archive reported", rc == 0 and LAST_NET.calls
+          and out["files"]["source"] == "archive" and out["eeprom"]["source"] == "archive", str(out))
+    with env(**lab.env()):
+        _, st = F.cmd_status(F.conf())
+    check("status after an archive check: source archive", st["files"]["source"] == "archive"
+          and st["eeprom"]["source"] == "archive")
+    with fake_start([]) as calls:
+        rc, out = run_main(["--json", "apply"], lab)
+    check("apply after an archive check: run gets --source archive", rc == 0 and calls[0][-4:-2] == ["--source", "archive"],
+          str(calls))
+
+
 def main():
     global OK, FAIL
     if not shutil.which("gpg") or not shutil.which("gpgv"):
@@ -1204,6 +1420,8 @@ def main():
             test_swap_json_files(lab_dir, gh, fpr, keyring)
             test_eeprom_cleanup(lab_dir)
             test_bootfs_remount()
+            test_system_source(lab_dir, keyring)
+            test_archive_source(lab_dir, gh, fpr, keyring)
         finally:
             for home in (gh, os.path.join(td, "gh2")):
                 if os.path.isdir(home):

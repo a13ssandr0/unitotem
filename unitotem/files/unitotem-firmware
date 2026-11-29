@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """unitotem-firmware - Raspberry Pi boot firmware and EEPROM: status, check and apply (see docs/system/boot.md).
 
-Commands: status (no network), check (fetches the Raspberry Pi archive over HTTPS and caches the result),
-apply [--files] [--eeprom] (detached: fetches and verifies again, swaps the boot FAT files, stages the EEPROM).
+Commands: status (no network), check [--source system|archive] (system, the default: the packages of the running
+system, offline; archive: fetches the Raspberry Pi archive over HTTPS; the result is cached with its source),
+apply [--files] [--eeprom] (detached: stages from the source of the cached check, swaps the boot FAT files,
+stages the EEPROM).
 Raspberry Pi only: kind "pi" with family pi3, pi4 or pi5; any other device reports kind "none".
 check verifies the signed InRelease with gpgv against the image keyring, then the SHA-256 and size of
 Packages and of every .deb it reads, and extracts only the files it needs into a private directory.
@@ -12,7 +14,7 @@ Exit codes: 0 ok / update available   10 nothing to do   12 operation already ru
 Output: one JSON object on the last stdout line. Errors: {"error": text, "error_code": slug}.
 """
 import argparse, calendar, fcntl, glob, hashlib, http.client, io, json, lzma, os, re, shutil, struct
-import subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.request, zlib
+import stat, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.request, zlib
 
 DEFAULTS = {
     "UNITOTEM_FW_BOOT": "/boot/firmware",                  # the FAT the firmware reads
@@ -21,6 +23,8 @@ DEFAULTS = {
     "UNITOTEM_FW_DT": "/proc/device-tree",
     "UNITOTEM_FW_DPKG_STATUS": "/var/lib/dpkg/status",     # raspi-firmware version of the running root
     "UNITOTEM_FW_PKGDIR": "/usr/lib/raspi-firmware",       # firmware files of that package
+    "UNITOTEM_FW_EEPROM_DIR": "/usr/lib/firmware/raspberrypi",   # bootloader-2711|2712/<channel>/ of rpi-eeprom
+    "UNITOTEM_FW_EEPROM_CONFIG_BIN": "/usr/bin/rpi-eeprom-config",
     "UNITOTEM_FW_KEYRING": "",                             # empty = first existing of KEYRINGS
     "UNITOTEM_FW_VCGENCMD": "/usr/bin/vcgencmd",
     "UNITOTEM_FW_UPDATE": "/usr/sbin/unitotem-update",
@@ -47,6 +51,7 @@ PAIRS = (("start.elf", "fixup.dat"), ("start_cd.elf", "fixup_cd.dat"), ("start_d
          ("start_x.elf", "fixup_x.dat"), ("start4.elf", "fixup4.dat"), ("start4cd.elf", "fixup4cd.dat"),
          ("start4db.elf", "fixup4db.dat"), ("start4x.elf", "fixup4x.dat"))
 FW_NAMES = tuple(n for pair in PAIRS for n in pair) + ("bootcode.bin",)
+SOURCES = ("system", "archive")
 FW_DIR = "usr/lib/raspi-firmware/"
 EE_DIR = {"pi4": "bootloader-2711", "pi5": "bootloader-2712"}
 EE_SIZE = {"pi4": 524288, "pi5": 2097152}
@@ -191,8 +196,8 @@ def pairs_present(boot):
             if os.path.isfile(os.path.join(boot, a)) and os.path.isfile(os.path.join(boot, b))]
 
 
-def package_version(c):
-    """Version of the installed raspi-firmware package: its stanza in the dpkg status file, no dpkg process."""
+def package_version(c, name="raspi-firmware"):
+    """Version of an installed package (raspi-firmware by default): its stanza in the dpkg status file, no dpkg process."""
     try:
         with open(c["UNITOTEM_FW_DPKG_STATUS"], encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -204,7 +209,7 @@ def package_version(c):
             k, sep, v = line.partition(": ")
             if sep and not line.startswith((" ", "\t")):
                 fields[k] = v.strip()
-        if fields.get("Package") == "raspi-firmware":
+        if fields.get("Package") == name:
             if not fields.get("Status", "").endswith(" installed"):
                 return None
             v = fields.get("Version", "")
@@ -362,12 +367,13 @@ def blockers_of(c, thr, locked):
 
 # ---------- status ----------
 
-def files_block(c, fw):
+def files_block(c, fw, source=None):
     boot = c["UNITOTEM_FW_BOOT"]
     inst, custom, pkg = installed_firmware(c)
     return {"installed": inst, "custom": custom, "package": pkg,
             "available": fw.get("version") if fw else None,
             "update": fw.get("update") if fw else None,
+            "source": source,
             "pairs": pairs_present(boot),
             "bak": bool(glob.glob(os.path.join(glob.escape(boot), "*.bak")))}
 
@@ -390,7 +396,7 @@ def eeprom_pending(c, inst):
     return staged is not None and inst is not None and staged > inst
 
 
-def eeprom_block(c, family, ee):
+def eeprom_block(c, family, ee, source=None):
     if family not in EE_DIR:
         return None
     inst = eeprom_installed_ts(c)
@@ -399,6 +405,7 @@ def eeprom_block(c, family, ee):
     return {"installed": iso_date(inst),
             "available": ee.get("version") if ee else None,
             "update": upd,
+            "source": source,
             "pending": eeprom_pending(c, inst),
             "channel": eeprom_channel(c)}
 
@@ -411,6 +418,7 @@ def cmd_status(c):
     cache = read_json(cache_path(c)) or {}
     fw = cache.get("firmware") if isinstance(cache.get("firmware"), dict) else None
     ee = cache.get("eeprom") if isinstance(cache.get("eeprom"), dict) else None
+    source = cache.get("source") if cache.get("source") in SOURCES else None
     prog = read_progress(c)
     locked = lock_held(c)
     if prog and not locked:
@@ -425,13 +433,13 @@ def cmd_status(c):
         op, phase, percent = None, None, None
     thr = read_throttled(c)
     blk = blockers_of(c, thr, locked)
-    eeprom = eeprom_block(c, family, ee)
+    eeprom = eeprom_block(c, family, ee, source)
     reboot = bool(prog and prog.get("reboot_required")) or bool(eeprom and eeprom["pending"])
     return 0, {"kind": "pi", "supported": True, "model": model, "family": family,
                "op": op, "phase": phase, "percent": percent, "error": error,
                "throttled": None if thr is None else "0x%x" % thr,
                "under_voltage": bool(thr and thr & 1),
-               "files": files_block(c, fw), "eeprom": eeprom,
+               "files": files_block(c, fw, source), "eeprom": eeprom,
                "blockers": blk, "checked_at": cache.get("checked_at"),
                "reboot_required": reboot}
 
@@ -797,7 +805,73 @@ def fetch_and_stage(c, family, work, deadline, op="check", eeprom=True):
     return fw_row, fw_files, ee, ee_dir
 
 
-def cmd_check(c):
+def copy_private(src, dest_dir, name, cap):
+    """Copies a regular, non-link file of the system into a private directory; returns its row."""
+    st = os.lstat(src)
+    if not stat.S_ISREG(st.st_mode):
+        raise Fail("unsafe-member", f"{name} is not a regular file")
+    if st.st_size > cap:
+        raise Fail("too-large", "system file exceeds its size limit")
+    data = read_bytes(src)
+    path = os.path.join(dest_dir, name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return {"name": name, "path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+
+
+def system_stage(c, family, work, op="check", eeprom=True):
+    """Same result as fetch_and_stage, from the packages of the running system (no network, no download):
+    raspi-firmware files read in place, the EEPROM image, recovery.bin and rpi-eeprom-config copied into work.
+    The files come from the signed system image, so no signature chain; size and format checks stay."""
+    version = package_version(c)
+    if version is None:
+        raise Fail("bad-package", "raspi-firmware is not installed")
+    write_progress(c, op=op, phase="stage", percent=50 if op == "check" else 20, state="running", error=None)
+    pkgdir = c["UNITOTEM_FW_PKGDIR"]
+    fw_files = []
+    for n in FW_NAMES:
+        p = os.path.join(pkgdir, n)
+        if os.path.lexists(p):
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode) or st.st_size > MEMBER_CAP:
+                raise Fail("bad-package", f"{n} is not a usable regular file")
+            fw_files.append({"name": n, "path": p, "sha256": sha256_file(p), "size": st.st_size})
+    if not fw_files:
+        raise Fail("bad-package", "no firmware files in the raspi-firmware package")
+    ee = ee_dir = None
+    if family in EE_DIR and eeprom:
+        channel = eeprom_channel(c)
+        d = os.path.join(c["UNITOTEM_FW_EEPROM_DIR"], EE_DIR[family], channel)
+        try:
+            names = [n for n in os.listdir(d) if stat.S_ISREG(os.lstat(os.path.join(d, n)).st_mode)]
+        except OSError:
+            raise Fail("bad-package", f"no EEPROM images in {d}")
+        pies = sorted((n for n in names if PIE_RE.fullmatch(n)
+                       and os.lstat(os.path.join(d, n)).st_size == EE_SIZE[family]), reverse=True)
+        if not pies or "recovery.bin" not in names:
+            raise Fail("bad-package", f"no EEPROM image or recovery.bin in {d}")
+        picks = [pies[0], "recovery.bin"]
+        if family == "pi4":
+            vl = sorted((n for n in names if re.fullmatch(r"vl805-[0-9a-f]+\.bin", n)), reverse=True)
+            picks += vl[:1]
+        ee_dir = os.path.join(work, "eeprom")
+        os.mkdir(ee_dir, 0o700)
+        ee_files = [copy_private(os.path.join(d, n), ee_dir, n, MEMBER_CAP) for n in picks]
+        copy_private(c["UNITOTEM_FW_EEPROM_CONFIG_BIN"], ee_dir, "rpi-eeprom-config", MEMBER_CAP)
+        ts = build_timestamp(ee_files[0]["path"])
+        ee = {"version": iso_date(ts), "build_timestamp": ts, "channel": channel,
+              "package": package_version(c, "rpi-eeprom"), "files": public_table(ee_files)}
+    return {"version": version}, fw_files, ee, ee_dir
+
+
+def stage_source(c, source, family, work, deadline, op, eeprom=True):
+    if source == "system":
+        return system_stage(c, family, work, op=op, eeprom=eeprom)
+    return fetch_and_stage(c, family, work, deadline, op=op, eeprom=eeprom)
+
+
+def cmd_check(c, source="system"):
     model = read_model(c)
     kind, family = classify(model)
     if kind != "pi":
@@ -806,10 +880,10 @@ def cmd_check(c):
     with OpLock(c):
         work = tempfile.mkdtemp(prefix="unitotem-fw-check-", dir=c["UNITOTEM_FW_RUN"])
         try:
-            fw_row, fw_files, ee, _ = fetch_and_stage(c, family, work, deadline)
+            fw_row, fw_files, ee, _ = stage_source(c, source, family, work, deadline, "check")
             fw_update = fat_differs(c["UNITOTEM_FW_BOOT"], fw_files)
             now = int(time.time())
-            cache = {"checked_at": now,
+            cache = {"checked_at": now, "source": source,
                      "firmware": {"version": fw_row["version"], "update": fw_update, "files": public_table(fw_files)},
                      "eeprom": ee}
             atomic_json(cache_path(c), cache)
@@ -821,9 +895,9 @@ def cmd_check(c):
         finally:
             shutil.rmtree(work, ignore_errors=True)
     fw = cache["firmware"]
-    eeprom = eeprom_block(c, family, ee)
+    eeprom = eeprom_block(c, family, ee, source)
     update = bool(fw["update"]) or bool(eeprom and eeprom["update"])
-    out = {"checked": True, "files": files_block(c, fw), "eeprom": eeprom, "checked_at": now}
+    out = {"checked": True, "files": files_block(c, fw, source), "eeprom": eeprom, "checked_at": now}
     return (0 if update else 10), out
 
 
@@ -880,7 +954,7 @@ def swap_plan(boot, table):
     A pair is swapped as a whole: start4.elf and fixup4.dat always come from the same package."""
     def differs(n):
         p = os.path.join(boot, n)
-        return os.path.isfile(p) and sha256_file(p) != table[n]["sha256"]
+        return os.path.isfile(p) and n in table and sha256_file(p) != table[n]["sha256"]
     plan = [pair for pair in PAIRS
             if os.path.isfile(os.path.join(boot, pair[0])) and os.path.isfile(os.path.join(boot, pair[1]))
             and (differs(pair[0]) or differs(pair[1]))]
@@ -1069,7 +1143,7 @@ def fail_progress(c, e):
                    reboot_required=False)
 
 
-def run_apply(c, family, files, eeprom):
+def run_apply(c, family, files, eeprom, source="archive"):
     """The detached run (also --foreground). Holds the operation lock for its whole length."""
     deadline = time.monotonic() + APPLY_BUDGET
     with OpLock(c):
@@ -1078,7 +1152,7 @@ def run_apply(c, family, files, eeprom):
             blk = blockers_of(c, read_throttled(c), False)
             if blk:
                 raise Fail("blocked", f"apply refused: {blk[0]}", rc=14, blockers=blk)
-            fw_row, fw_files, ee, ee_dir = fetch_and_stage(c, family, work, deadline, op="apply", eeprom=eeprom)
+            fw_row, fw_files, ee, ee_dir = stage_source(c, source, family, work, deadline, "apply", eeprom=eeprom)
             names = []
             staged = False
             with bootfs_rw(c["UNITOTEM_FW_BOOT"]):
@@ -1111,11 +1185,12 @@ def cmd_apply(c, a):
     if a.eeprom and family == "pi3":
         raise Fail("no-eeprom", "Raspberry Pi 3 has no EEPROM to update")
     files, eeprom = select_targets(family, a.files, a.eeprom)
+    cache = read_json(cache_path(c)) or {}
+    source = a.source or (cache.get("source") if cache.get("source") in SOURCES else None)
     if a.foreground:
-        return run_apply(c, family, files, eeprom)
+        return run_apply(c, family, files, eeprom, source or "archive")
     if lock_held(c):
         raise Fail("busy", "another firmware operation is running", rc=12)
-    cache = read_json(cache_path(c)) or {}
     fw = cache.get("firmware") if isinstance(cache.get("firmware"), dict) else None
     ee = cache.get("eeprom") if isinstance(cache.get("eeprom"), dict) else None
     files_need = files and not (fw and fw.get("update") is False)
@@ -1123,12 +1198,14 @@ def cmd_apply(c, a):
     blk = blockers_of(c, read_throttled(c), False)
     if blk:
         raise Fail("blocked", f"apply refused: {blk[0]}", rc=14, blockers=blk)
+    if source is None:
+        raise Fail("no-check", "run a check first", rc=10)
     if not files_need and not eeprom_need:
         raise Fail("nothing-to-do", "no firmware update is available", rc=10)
     # lowest CPU and idle I/O priority: the kiosk keeps playing while the files are written
     argv = ["systemd-run", "--unit", "unitotem-firmware-apply", "--collect", "--quiet",
             "-p", "Nice=19", "-p", "IOSchedulingClass=idle",
-            sys.executable, os.path.abspath(__file__), "--json", "apply", "--foreground"]
+            sys.executable, os.path.abspath(__file__), "--json", "apply", "--foreground", "--source", source]
     argv += ["--files"] if files_need else []
     argv += ["--eeprom"] if eeprom_need else []
     start_detached(argv)
@@ -1172,15 +1249,18 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="accepted; the output is always JSON")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("status")
-    sp.add_parser("check")
+    ap_check = sp.add_parser("check")
+    ap_check.add_argument("--source", choices=SOURCES, default="system",
+                          help="system: packages of the running system, offline (default); archive: Raspberry Pi archive")
     sp.add_parser("cleanup")
     ap_apply = sp.add_parser("apply")
     ap_apply.add_argument("--files", action="store_true", help="swap the boot FAT firmware files")
     ap_apply.add_argument("--eeprom", action="store_true", help="stage the EEPROM update (Pi 4 and Pi 5)")
     ap_apply.add_argument("--foreground", action="store_true", help=argparse.SUPPRESS)
+    ap_apply.add_argument("--source", choices=SOURCES, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     c = conf()
-    handlers = {"status": lambda: cmd_status(c), "check": lambda: cmd_check(c), "cleanup": lambda: cmd_cleanup(c), "apply": lambda: cmd_apply(c, a)}
+    handlers = {"status": lambda: cmd_status(c), "check": lambda: cmd_check(c, a.source), "cleanup": lambda: cmd_cleanup(c), "apply": lambda: cmd_apply(c, a)}
     try:
         rc, out = handlers[a.cmd]()
     except Fail as e:
