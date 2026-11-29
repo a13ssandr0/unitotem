@@ -32,7 +32,7 @@
 ### `system` (default, offline)
 
 The image carries `raspi-firmware` and `rpi-eeprom`; their files are the reference, as in Debian/Raspberry Pi OS (the packaged files are copied, not downloaded). No network, no gpg chain: the files come from the signed system image. The size and format checks stay (`bad-package`: exact image size, build timestamp present, `raspi-firmware` not installed, files missing, no EEPROM tree).
-- Firmware: `UNITOTEM_FW_PKGDIR` files, version from `package_version` (dpkg status). A pair or `bootcode.bin` is an update when the FAT file differs from the package file; only files present on the FAT, pairs swapped whole.
+- Firmware: `UNITOTEM_FW_PKGDIR` files, version from `package_version` (dpkg status). A pair or `bootcode.bin` is an update when the FAT file differs from the package file; only files present on the FAT, pairs swapped whole. Not when the FAT carries a recorded set (`unitotem-firmware.json`, hashes matching) of a newer version than the package (`fw_version_key`: `[epoch:]1.YYYYMMDD[-N]`, date then revision; a version of another form is never ordered): an earlier online update is not offered a downgrade.
 - EEPROM (pi4, pi5): newest `pieeprom-YYYY-MM-DD.bin` of exact size in `UNITOTEM_FW_EEPROM_DIR/bootloader-2711|2712/<channel>/` (channel as in Reads), its `recovery.bin`, on pi4 the newest `vl805-<hex>.bin`, and `rpi-eeprom-config` from `UNITOTEM_FW_EEPROM_CONFIG_BIN`. `eeprom.available` is the image date; `update` when its build timestamp is newer than the installed one (an older image is never an update).
 - Files are copied into a private `0700` directory (regular files only, `O_EXCL`), then staged by the code of the archive path.
 - Newer versions than the image: the archive source.

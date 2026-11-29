@@ -33,7 +33,7 @@ Pages (`webui/src/pages/`):
 | `settings/users.vue` | `/settings/users` | accounts, permissions, add, password and delete dialogs with `PasswordChecklist`, login page user list switch, Certificates card (`allow_insecure_certs`) |
 | `settings/timers.vue` | `/settings/timers` | scheduled jobs (shutdown, reboot, suspend, screen on/off) |
 | `settings/network.vue` | `/settings/network` | hostname, devices, saved connections, Wi-Fi scan and connect |
-| `settings/updates.vue` | `/settings/updates` | A/B slots, check, Upload of a bundle (`utils/bundleUpload.js`), download, install, rollback, automatic policy, Firmware card (`components/FirmwareCard.vue`, Raspberry Pi only: titled "Raspberry Pi", rows Firmware and EEPROM, Check (System, tooltip "Compare with this system"), Check online (Online, tooltip "Compare with the Raspberry Pi archive"), update, restart; `Settings/Firmware/status`) |
+| `settings/updates.vue` | `/settings/updates` | A/B slots, check, Upload of a bundle (`utils/bundleUpload.js`), download, install, rollback, automatic policy, Firmware card (`components/FirmwareCard.vue`, Raspberry Pi only: titled "Raspberry Pi", rows Firmware and EEPROM, Check updates (looks in the Raspberry Pi archive, `Settings/Firmware/check(source='archive')`, tooltip "Compare with the Raspberry Pi archive"; the comparison with the running system is made by the node by itself, no button), update, restart; the chip System or Online tells where the offered update comes from; `Settings/Firmware/status`) |
 | `settings/backup.vue` | `/settings/backup` | backup, restore, reset of parts |
 | `settings/datetime.vue` | `/settings/datetime` | server time zone (searchable selector), NTP switch and status |
 

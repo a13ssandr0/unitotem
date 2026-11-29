@@ -250,6 +250,25 @@ def installed_firmware(c):
     return None, True, pkg
 
 
+FW_VERSION_RE = re.compile(r"(?:\d+:)?\d+\.(\d{8})(?:-(\d+))?")
+
+
+def fw_version_key(v):
+    """Order of two raspi-firmware versions of the form [epoch:]1.YYYYMMDD[-N]; None when either is not of that form."""
+    m = FW_VERSION_RE.fullmatch(v) if isinstance(v, str) else None
+    return (m.group(1), int(m.group(2) or 0)) if m else None
+
+
+def fat_newer_than(c, version):
+    """True when the FAT carries a recorded firmware set (unitotem-firmware.json, hashes matching) newer than `version`:
+    the system's own package must not be offered over it."""
+    installed, custom, _ = installed_firmware(c)
+    if custom or not installed:
+        return False
+    a, b = fw_version_key(installed), fw_version_key(version)
+    return a is not None and b is not None and a > b
+
+
 def fs_writable(path):
     """True when the FAT can be written: a mount point is remounted read-write for the work (bootfs_rw), any other path must be writable."""
     try:
@@ -882,6 +901,8 @@ def cmd_check(c, source="system"):
         try:
             fw_row, fw_files, ee, _ = stage_source(c, source, family, work, deadline, "check")
             fw_update = fat_differs(c["UNITOTEM_FW_BOOT"], fw_files)
+            if fw_update and source == "system" and fat_newer_than(c, fw_row["version"]):
+                fw_update = False         # an earlier online update left a set newer than the system's package
             now = int(time.time())
             cache = {"checked_at": now, "source": source,
                      "firmware": {"version": fw_row["version"], "update": fw_update, "files": public_table(fw_files)},

@@ -1240,6 +1240,28 @@ def test_system_source(lab_dir, keyring):
     check("system check (up to date): rc 10, both false", rc == 10 and out["files"]["update"] is False
           and out["eeprom"]["update"] is False, str(out))
 
+    # an online update left a set newer than the package: the system source does not offer to go back
+    lab = Lab(os.path.join(lab_dir, "sys-fat-newer"), keyring=keyring, installed_ts=TS_NEW)
+    newer = {n: b"newer " + n.encode() for n in F.FW_NAMES}
+    lab.fat(newer)
+    lab.fat({"unitotem-firmware.json": json.dumps({"version": "1:1.29991231-1", "installed_at": 1, "files": {
+        n: hashlib.sha256(d).hexdigest() for n, d in newer.items()}}).encode()})
+    system_tree(lab)
+    rc, out = system_check(lab)
+    check("system check: a FAT set newer than the package is not offered a downgrade",
+          out["files"]["update"] is False and out["files"]["installed"] == "1:1.29991231-1", str(out["files"]))
+    lab = Lab(os.path.join(lab_dir, "sys-fat-older-json"), keyring=keyring, installed_ts=TS_NEW)
+    old = {n: b"older " + n.encode() for n in F.FW_NAMES}
+    lab.fat(old)
+    lab.fat({"unitotem-firmware.json": json.dumps({"version": "1:1.20200101-1", "installed_at": 1, "files": {
+        n: hashlib.sha256(d).hexdigest() for n, d in old.items()}}).encode()})
+    system_tree(lab)
+    rc, out = system_check(lab)
+    check("system check: a recorded set older than the package is offered the package",
+          out["files"]["update"] is True, str(out["files"]))
+    check("firmware version order: date, then revision", F.fw_version_key("1:1.20260915-2") > F.fw_version_key("1:1.20260915-1")
+          and F.fw_version_key("1:1.20261001-1") > F.fw_version_key("1:1.20260915-9") and F.fw_version_key("x") is None)
+
     # EEPROM older than the installed one
     lab = Lab(os.path.join(lab_dir, "sys-older"), keyring=keyring, installed_ts=TS_NEW + 86400)
     lab.fat(fat_same())
