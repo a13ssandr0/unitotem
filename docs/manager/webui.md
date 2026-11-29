@@ -33,7 +33,7 @@ Pages (`webui/src/pages/`):
 | `settings/users.vue` | `/settings/users` | accounts, permissions, add, password and delete dialogs with `PasswordChecklist`, login page user list switch, Certificates card (`allow_insecure_certs`) |
 | `settings/timers.vue` | `/settings/timers` | scheduled jobs (shutdown, reboot, suspend, screen on/off) |
 | `settings/network.vue` | `/settings/network` | hostname, devices, saved connections, Wi-Fi scan and connect |
-| `settings/updates.vue` | `/settings/updates` | A/B slots, check, download, install, rollback, automatic policy, Firmware card (`components/FirmwareCard.vue`, Raspberry Pi only: titled "Raspberry Pi", rows Firmware and EEPROM, check, update, restart; `Settings/Firmware/status`) |
+| `settings/updates.vue` | `/settings/updates` | A/B slots, check, Upload of a bundle (`utils/bundleUpload.js`), download, install, rollback, automatic policy, Firmware card (`components/FirmwareCard.vue`, Raspberry Pi only: titled "Raspberry Pi", rows Firmware and EEPROM, Check (System), Check online (Online), update, restart; `Settings/Firmware/status`) |
 | `settings/backup.vue` | `/settings/backup` | backup, restore, reset of parts |
 | `settings/datetime.vue` | `/settings/datetime` | server time zone (searchable selector), NTP switch and status |
 
@@ -61,9 +61,11 @@ Components (`webui/src/components/`): `PasswordChecklist` (live rule rows, see R
 - Viewers: rows are playlists, columns windows (`Viewers/list`); a cell toggles the playlist of a window. A window name opens `ViewerDetail` (sound, interaction, maintenance, layout and panes). Area and panes are edited in `WindowLayout.vue`, pushed back by `Viewers/layout`.
 - Date and time: the clock is drawn in the browser (1 s tick) in the server zone. The zone selector is searchable. The NTP switch shows a status chip; it is disabled with a hint when `CanNTP` is false. Controls are disabled while a call is pending and always show the server value.
 - Slot rows: one row per slot on wide screens; on `smAndDown` (below 960 px) two rows ("Slot A", then version, chips on one nowrap line and the action); below 600 px the action is an icon button with a title. The action rows of the Updates and Raspberry Pi cards wrap (`flex-wrap`).
+- Firmware card: Check reads the running system (`Settings/Firmware/check` with `source` `system`, offline); Check online reads the archive (`archive`). A chip `System` or `Online` beside Update available shows `files.source` or `eeprom.source`. Apply uses the source of the cached check; without a check the reply is `no-check` (text "Check first") in the card's error alert.
 - Firmware card: the Firmware row shows `files.installed`, "Custom" or "Custom (from <package>)" (`files.custom`, `files.package`), "-" when unknown, with the Update available / Up to date chip; the EEPROM chip reads "Restart pending" while `eeprom.pending`. The Update dialog ("Update and restart?") sends `restart: true`; a user without the `power` permission gets "Update firmware?" with the restart warning and `restart: false`. The Restart button shows while `reboot_required` and no automatic restart is pending (`restart_pending`).
 - Updates: `Settings/Update/status` is read at mount (`init`) and pushed by the server (progress watch, once after each command), so a reload shows an operation in progress. Progress in `status.op.progress`. The bar shows title, phase or size, percent and `about N s left`, with the `NN / NN MB` caption under it (the only text under the bar), for every operation, including one the node started itself (a repair after boot). Every control is disabled, not hidden, while an operation runs; Cancel is enabled only then; policy controls stay enabled. Install and slot switch need confirmation dialogs.
-- Bell and pop-ups: a progress notification uses the progress icon (`mdi-progress-download`), not the alert icon, and does not colour the bell badge.
+- Upload: the Upload button (`mdi-upload`, icon only below 600 px) sends one signed bundle `unitotem-<version>-<arch>.update` as the raw body (`POST /update/upload`). Disabled while an operation runs, while uploading, or without `Settings/Update/fetch`. `Uploading` with bytes and total shows until the pushed updater progress takes over (`install-bundle`, shown as a download). Success shows no banner: the pushed status offers the new version with Install and restart. An error is a banner: the sentence for its code (`ERROR_TEXT` in `utils/bundleUpload.js`), else the server text; `busy` is a warning.
+- Bell and pop-ups: a progress notification uses the progress icon (`mdi-progress-download`), not the alert icon, and does not colour the bell badge. An uploaded bundle's progress is the updater's `install-bundle` progress, shown as a download.
 - Backup: `GET /backup?parts=...` download, `POST /backup` (multipart) restore, `DELETE /backup?parts=...` reset; parts from `GET /backup/parts`.
 
 ## Interfaces
@@ -83,6 +85,7 @@ HTTP endpoints:
 | `GET /login/users`, `GET /logout` | user list on login (its only source), logout |
 | `POST /setup` (JSON username, password) | first administrator; 404 once an administrator exists |
 | `POST /api/scheduler/upload` (multipart `files`) | 201 per stored file |
+| `POST /update/upload?name=<bundle>` (raw body, admin) | update bundle upload; reply is the updater's answer or `{error, error_code}` |
 | `GET /uploaded/<name>` | download, preview |
 | `GET /backup/parts`, `GET /backup?parts=`, `POST /backup`, `DELETE /backup?parts=` | backup, restore, reset |
 | `POST /devtools/open` (`window_id`) returns `{path}` | developer tools tab |
@@ -94,7 +97,7 @@ API groups (`api.*`, names as in the schema):
 - Settings: push `info`. `AcpiStorms`: `list()`, push `list` (`storms`). `Audio`: `devices`, `set_default_device`, `set_volume`, `set_mute`. `Display`: `displays`, `bounds`, `orientation`, `flip`, `allow_insecure_certs`, `gpu_feature_stats`, `set_orientation`, `set_flip`, `set_allow_insecure_certs`. `Screens`: `screens`, `identify` (power), `gpio_lines`, `probe`, `configure`, `set_power`, `set_input`, `set_volume`, `set_mute`. `Outputs`: `outputs`, `set_mode`, `confirm_mode`, `reset_output` (admin). `Touch`: `devices`, `setup`, `start_setup`, `confirm_setup`, `cancel_setup`, `reset`, `forget`, `set_output`, `set_orientation`.
 - Settings `Network`: `hostname`, `set_hostname`, `devices`, `connections`, `connection_details`, `active_connections`, `has_wireless`, `wireless_enabled`, `set_wireless_enabled`, `wireless_networks`, `connect_wifi`, `default_wlan_device`, `activate_connection`, `deactivate_connection`, `edit_connection`, `delete_connection`.
 - Settings `Remote`: `mode`, `probe`, `become_client`, `become_server`, `adopt`, `request_pairing`, `cancel_pairing`, `approve_request`, `reject_request`, `set_client_enabled`, `unpair_client`, `leave_server`, `forget_server`.
-- Settings `Security`: `current_user`, `users`, `password_policy`, `login_user_list`, `add_user`, `delete_user`, `set_user_password`, `set_user_permissions`, `set_login_user_list`. `Timers`: `jobs`, `add_job`, `edit_job`, `delete_job`, `set_job_enabled`. `Update`: `status`, `availability`, `check`, `fetch`, `apply`, `confirm`, `cancel`, `rollback`, `copy_to_other`, `set_policy`.
+- Settings `Security`: `current_user`, `users`, `password_policy`, `login_user_list`, `add_user`, `delete_user`, `set_user_password`, `set_user_permissions`, `set_login_user_list`. `Timers`: `jobs`, `add_job`, `edit_job`, `delete_job`, `set_job_enabled`. `Update`: `status`, `availability`, `check`, `fetch`, `apply`, `confirm`, `cancel`, `rollback`, `copy_to_other`, `set_policy`. `Firmware`: `status`, `check(source)` (`system` or `archive`, another value `bad-argument`), `apply`.
 - Settings `DateTime`: `status`, `set_timezone`, `set_ntp`.
 - Power: `suspend_support`, `reboot`, `poweroff`, `suspend`. Notifications: push `list`; `mark_read`, `dismiss`, `dismiss_all`, `invoke`. Ticker: push `sources`, `settings`, `preview`; `add_source`, `edit_source`, `delete_source`, `enable_source`, `fetch_now`, `set_settings`. Vnc: push `outputs` (`{outputs, available}`).
 
@@ -150,7 +153,7 @@ Build and dev:
 - `ScreenControl` lists every mechanism of a screen; an unavailable one stays visible (outlined chip) and its tooltip shows the reason.
 
 ## Tests
-- `cd webui && npm test` (`node --test tests/*.test.mjs`): `ticker-core.js`, and `password-rules.js` against `manager/tests/password_vectors.json` (same vectors as pytest); `users-permissions.test.mjs` (permission lists of `UserPerms`, `api.d.ts` and `users.vue`); `viewer-core.test.mjs` (`ViewerCore.js`). `npm run lint` (eslint, runs with `--fix`).
+- `cd webui && npm test` (`node --test tests/*.test.mjs`): `ticker-core.js`, and `password-rules.js` against `manager/tests/password_vectors.json` (same vectors as pytest); `bundle-upload.test.mjs` (bundle name, error text per upload code, `utils/bundleUpload.js`); `users-permissions.test.mjs` (permission lists of `UserPerms`, `api.d.ts` and `users.vue`); `viewer-core.test.mjs` (`ViewerCore.js`). `npm run lint` (eslint, runs with `--fix`).
 - Login errors (wrong password, 429, hidden user list, network down) were checked in headless Chrome against a mock; not part of `npm test`.
 - UI tests check visibility by computed `display` or `aria-expanded`, not DOM presence: a hidden `v-badge` keeps its text in the DOM and a `v-menu` content stays after its first opening.
 - After changing an API function: `.venv/bin/python tools/gen-api-types.py` regenerates `webui/src/api.d.ts`.

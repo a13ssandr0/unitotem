@@ -15,6 +15,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 | `Papi/date_time.py` | `Settings/DateTime/*` |
 | `Papi/power.py` | `Power/*` |
 | `Papi/updater.py` | `Settings/Update/*`, status polling |
+| `P update_upload.py` | `POST /update/upload`: bundle upload from the browser, handed to `unitotem-update install-bundle` |
 | `Papi/firmware.py` | `Settings/Firmware/*`, status polling |
 | `Papi/acpi_storms.py` | `Settings/AcpiStorms/list` |
 | `Papi/vnc.py` | `Vnc/*` |
@@ -25,7 +26,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 | `Psystem/network/netplan.py` | `/etc/netplan` files: no caller (no backup part, NetworkManager is the network) |
 | `Psystem/dbus_system.py` | logind (power, suspend), hostnamed (hostname, `/etc/hosts`), timedated (time zone, NTP) |
 | `Psystem/audio.py` | PulseAudio sinks (pulsectl) |
-| `Psystem/updater.py` | client of `unitotem-update --json`, availability, notifications |
+| `Psystem/updater.py` | client of `unitotem-update --json`, availability, bundle install, notifications |
 | `Psystem/update_progress.py` | inotify on `/run`, pushes `Settings/Update/status` and the bell progress bar, raises the `update.*` results |
 | `Psystem/firmware.py` | client of `unitotem-firmware --json` (Raspberry Pi firmware card) |
 | `Psystem/firmware_progress.py` | inotify on `/run` (helpers shared with the updater), pushes `Settings/Firmware/status` and the bell progress bar |
@@ -56,15 +57,16 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 - Every mutating call answers with broadcasts of the state it changed (devices, active connections, connections, hostname).
 - Audio: a missing sound server gives `available: false` and an empty list, not an error. Volume is a 0.0-1.0 level: values outside are clamped; NaN, infinity and non-numbers are refused (`ValueError`) and nothing is sent to Pulse.
 - Updates: the manager never downloads or writes images. It runs `unitotem-update --json <cmd>` (timeout 180 s). `fetch`, `apply`, `repair` detach and return at once. `Settings/Update/status` is pushed by the progress watch and once after each command (`fetch`, `cancel`, `apply`, `confirm`, `rollback`, `copy_to_other`). No polling.
+- Bundle upload (`POST /update/upload?name=`, admin): the name must fullmatch `unitotem-[0-9A-Za-z.+~-]{1,64}\.update` and is never used in a path. Content-Length is required, at most 4 GiB; free space must exceed size + 128 MiB, checked before the body is read. One upload at a time; refused with 409 while an update op runs (`status.op`). The body streams into `<random>.part` (0600) in `/var/lib/unitotem-update/upload` (0700), is fsynced and renamed `<random>.update`, then `unitotem-update install-bundle FILE` runs detached like `fetch`. The updater verifies it as an online fetch, writes the other slot and deletes the file. The `.part` is removed on any failure or disconnect; a `.part` older than 1 day is removed at the start of the next upload. `Settings/Update/status` is pushed after the answer.
 - Update progress: inotify on `/run` for `unitotem-update.progress` (trailing throttle 1 s). Whether an operation runs is decided by `status.op`, not by the file: it stays after the end and a killed updater leaves a "running" one. The updater releases its lock after its last write, so a final state (`done`, `failed`, `cancelled`) is read once more 1 s later (late refresh). Slot names in every text are capitals (A, B).
 - Update notifications:
-  - `update.progress`: one per operation, level `error` (the highest level: a slot write must not go unnoticed), persistent (not dismissable while it runs), progress bar. It covers the download (`fetch`) and every slot copy: manual copy, self-healing rebuild, first-boot clone of ROOT_B. Raised again only when its title, level or operation changes; otherwise moved with `set_progress`.
+  - `update.progress`: one per operation, level `error` (the highest level: a slot write must not go unnoticed), persistent (not dismissable while it runs), progress bar. It covers the download (`fetch`), the bundle install (`install-bundle`) and every slot copy: manual copy, self-healing rebuild, first-boot clone of ROOT_B. Raised again only when its title, level or operation changes; otherwise moved with `set_progress`.
   - Title of a copy (`copy_from` set, or a repair whose cause is `first-boot`, `unprepared` or none): `Copying slot A to slot B`. Title of a rebuild: `Rebuilding slot B after damage` (cause `label`, `fsck`, `mount`, `bootfile:<name>`), `Rebuilding slot B (incomplete system)` (cause `empty`).
   - Text: the phase (`Checking`, `Downloading`, `Verifying`, `Preparing the restart`, `Restarting`); `NN / NN MB` while writing when both sizes are sane; `about N s left`. A copy write shows no phase word.
   - End of an operation: the bar is removed and the result is told once: `update.fetched` (info, `Update downloaded`), `update.repaired` (info, `Slot B copied` / `Slot B rebuilt`), `update.failed` (error, `Update failed`, `Copying the slot failed`, `Rebuilding the slot failed`; text is the updater's `error`). A successful result resolves `update.failed`.
   - After a manager restart with a bar still up: the bar is removed and the result is taken from `status.last_result` only when its `op` is `fetch` or `repair` and its `at` (UTC) is not older than the bar. Without a bar nothing is told.
   - `update.progress` and the `update.*` results are for admins only (`audience: admin`).
-- Firmware: `unitotem-firmware --json <cmd>` (`status`, `check`, `apply --files --eeprom`); the manager only starts it and reads its answers. Exit codes 0 ok, 10 nothing to do, 12 busy, 14 blocked (`blockers`), 2 failed, 127 absent (`supported: false`). `apply` returns at once; `Settings/Firmware/status` is pushed every 2 s while `status.op` is set, on each progress file change, and after each `check`. Progress: `/run/unitotem-firmware.progress`, same inotify watch as the updater.
+- Firmware: `unitotem-firmware --json <cmd>` (`status`, `check --source system|archive`, `apply --files --eeprom`); the manager only starts it and reads its answers. `apply` without a cached check exits 10 with `error_code` `no-check`; the manager sets the text "Check first" when the helper gave none. `apply` stages from the source of the cached check. Exit codes 0 ok, 10 nothing to do, 12 busy, 14 blocked (`blockers`), 2 failed, 127 absent (`supported: false`). `apply` returns at once; `Settings/Firmware/status` is pushed every 2 s while `status.op` is set, on each progress file change, and after each `check`. Progress: `/run/unitotem-firmware.progress`, same inotify watch as the updater.
 - Availability: a successful check stores `{available, version, checked_at}` and raises or resolves `update.available`. A failed check keeps the previous value.
 - Timers: the loop wakes at each minute boundary or on resume. Actions: `pwr` logind PowerOff, `reb` logind Reboot, `sus` suspend with wake, `scr_on` / `scr_off` screen power (`system/screens/control.set_power`).
 - Suspend is refused when the clock has no wake-up alarm (`wakealarm` absent): a machine without RTC, such as the Raspberry Pi 4, cannot suspend with wake.
@@ -85,7 +87,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 - `Settings/Timers/` (admin): `jobs()` returns `jobs`, `actions`; `add_job(command, minute, hour, day_of_month, month, day_of_week, output?, mechanism='auto', wake?)`; `edit_job(uuid, ...)`; `set_job_enabled(uuid, state)`; `delete_job(uuid)` (malformed id: `Invalid job`; unknown: `Not found`). `edit_job`: an omitted `output`/`wake` is kept, an empty string clears it (the manager then validates the result, e.g. a screen timer keeps its output).
 - Job fields: `uuid, command, minute, hour, day_of_month, month, day_of_week, enabled, output, mechanism, wake`; for `sus` also `next_suspend, next_wake, wake_problem`. Commands: `pwr`, `reb`, `sus`, `scr_on`, `scr_off`.
 - `Power/`: `reboot()` (power or admin); `poweroff()`; `suspend_support()` returns `available, reason, rtc, rtc_local, min_sleep, max_sleep, last_refusal`; `suspend(wake_at)` with `YYYY-MM-DDTHH:MM` in node local time.
-- `Settings/Firmware/` (admin): `status()`, `check()` (reply key `check`), `apply(files=True, eeprom=True, restart=False)` (reply key `result`; both false answers `nothing-selected`; a non-boolean `restart` answers `bad-argument`). `restart=true` is remembered only when the helper started; when the run ends without error and with `reboot_required`, the manager restarts the device through the same path as `Power/reboot` (`system/restart.py`: armed update -> updater restart, else logind), so closing the browser does not matter. The API is admin-only and admin holds `power`, so no further check is needed; the web UI sends `restart` only for a user who may call `Power/reboot`. A refused restart leaves the Restart button and the "Restart the device" text. Event: `Settings/Firmware/status`. Helper contract: [system/firmware.md](../system/firmware.md).
+- `Settings/Firmware/` (admin): `status()`, `check(source='system')` (reply key `check`; `system` = running system, offline, or `archive` = online; another value answers `bad-argument`), `apply(files=True, eeprom=True, restart=False)` (reply key `result`; both false answers `nothing-selected`; a non-boolean `restart` answers `bad-argument`). `restart=true` is remembered only when the helper started; when the run ends without error and with `reboot_required`, the manager restarts the device through the same path as `Power/reboot` (`system/restart.py`: armed update -> updater restart, else logind), so closing the browser does not matter. The API is admin-only and admin holds `power`, so no further check is needed; the web UI sends `restart` only for a user who may call `Power/reboot`. A refused restart leaves the Restart button and the "Restart the device" text. Event: `Settings/Firmware/status`. Helper contract: [system/firmware.md](../system/firmware.md).
 - `Settings/AcpiStorms/` (any logged in user): `list()` returns `storms`. Event: `Settings/AcpiStorms/list` (`storms`), pushed at start and when the record changes. Entry: see [ACPI storms](#acpi-storms-unitotem-acpi-storm-guard).
 - `Settings/Update/` (admin; `availability` any user): `status()`, `check()`, `fetch(force=False)`, `apply(reboot=True)`, `confirm()`, `rollback(reboot=True)`, `cancel()`, `copy_to_other()`, `set_policy(mode, time='04:00')` (mode: `off`, `download`, `stage`, `reboot`, `scheduled`), `availability()`. Events: `Settings/Update/status`, `Settings/Update/availability`.
 - `Vnc/outputs()` (admin) returns `outputs[{name, width, height, x, y}]` (active outputs) and `available` (`wayvnc` installed).
@@ -116,6 +118,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 
 ### HTTP and websocket
 
+- `POST /update/upload?name=<bundle>` (admin, raw body, `Content-Length` required). Refusals, HTTP status and `error_code`: `bad-name` 400, `length-required` 411, `bad-length` 400 (not a number), `empty` 400, `too-large` 413, `busy` 409 (another upload, or an update op running), `no-space` 507, `incomplete` 400 (cut short, or longer or shorter than `Content-Length`). The updater's refusals come back as HTTP 200 with its own `error_code` (`bad-bundle`, `bundle-path`, `not-newer`, `bad-manifest-signature`, `layout-mismatch`, `busy`, ...); success is HTTP 200 with the updater's result.
 - `POST /vnc/token`, `POST /terminal/token` (409 if the account has no shell), `POST /devtools/open {window_id}` returns `{path}` (404 no page, 503 viewer not running), `GET /devtools/<file>` (relative plain path: no leading or empty or `.` segment, no `..`; `page`, `browser`, `ws`, `json` are never files).
 - `WS /vnc?output=NAME&control=1`: first text frame `{"token"}`; binary frames RFB; text `{"activity": 1}` keeps the session alive.
 - `WS /terminal`: first frame `{"token"}`; binary frames pty data; text `{"resize": [cols, rows]}`.
@@ -127,6 +130,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 - `/etc/unitotem/timers.json`: `{"timers": [Timer...]}`, atomic write (`.tmp`, fsync), directory = dirname of `--assets_file`.
 - Crontab import (once, when `timers.json` is missing): root crontab lines marked `unitotem:-)` and `screen_control.json`. The crontab is not modified.
 - `/etc/unitotem/unitotem.env`: `hotspot_uuid`.
+- `/var/lib/unitotem-update/upload/` (0700): bundle uploads, `<random>.part` then `<random>.update`; the updater deletes the bundle after install.
 - `UNITOTEM_VNC_IDLE_TIMEOUT`: seconds, default 0 (never).
 - Read/written: `/sys/class/rtc/rtcN/wakealarm`, `/sys/class/rtc/rtcN/device/power/wakeup`, `/etc/adjtime` (line 3 `UTC`|`LOCAL`), `/etc/hosts`, `/run/unitotem-update.progress`, `/run/unitotem-firmware.progress`, `/run/unitotem-vnc/`, `/usr/sbin/unitotem-update`, `/usr/sbin/unitotem-firmware`, `/usr/bin/wayvnc`.
 - D-Bus (system bus): `org.freedesktop.NetworkManager`; `org.freedesktop.login1.Manager` (Reboot, PowerOff, Suspend, CanSuspend, PrepareForSleep); `org.freedesktop.hostname1`; `org.freedesktop.timedate1` (ListTimezones, SetTimezone, SetNTP; properties Timezone, NTP, CanNTP, NTPSynchronized).
@@ -135,11 +139,12 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 
 ### Permissions
 
-Default admin. `Power/*`: power or admin. `Settings/Audio/*`: audio or admin. No permission: `Settings/Network/hostname`, `Settings/Update/availability`.
+Default admin. `POST /update/upload`: admin only. `Power/*`: power or admin. `Settings/Audio/*`: audio or admin. No permission: `Settings/Network/hostname`, `Settings/Update/availability`.
 
 ## Rules and gotchas
 
 - Timers never run a command line: actions are the fixed names above.
+- Bundle upload: the name is matched, never used in a path; the `.part` is created with `O_EXCL` and mode 0600; a refused request leaves no file and the one-upload flag is cleared in `finally`.
 - Schedules are evaluated on naive local datetimes: croniter gives a wrong first occurrence after a DST change with tz-aware datetimes.
 - `MinuteClock`: same minute or clock set back: nothing. Forward jump while awake: current minute only. After resume: up to 5 missed minutes, oldest first, except `sus`: a late suspend never runs; `suspend.problem` is raised instead. A timer never runs twice because the clock went back.
 - Suspend: wake-up at least 120 s and at most 7 days away. The RTC offset (RTC minus system clock) must match `/etc/adjtime` within 300 s or the RTC is refused. Local-time RTCs get the measured shift added to the alarm. Saving a suspend timer simulates 8 days of runs (`wake.check_pair`).
@@ -167,5 +172,5 @@ Default admin. `Power/*`: power or admin. `Settings/Audio/*`: audio or admin. No
 ## Tests
 
 - `.venv/bin/python -m pytest <files>` from the repository root.
-- `manager/tests/`: `test_network_details.py` (IP validation, API error), `test_wifi_scan.py` (scan list, SSID/passphrase checks), `test_hotspot_start.py` (hotspot profile, SSID/passphrase checks), `test_audio.py` (volume range, sinks), `test_hotspot_stop.py` (first-boot log), `test_timers.py` (delete/edit API), `test_suspend.py`, `test_vnc.py`, `test_hosts_file.py`, `test_update_progress.py`, `test_updater.py`, `test_desktop_notifications.py`, `test_datetime.py`.
+- `manager/tests/`: `test_bundle_upload.py` (upload route: name, Content-Length, size, free space, admin only, one upload at a time, `.part` cleanup, updater mocked), `test_network_details.py` (IP validation, API error), `test_wifi_scan.py` (scan list, SSID/passphrase checks), `test_hotspot_start.py` (hotspot profile, SSID/passphrase checks), `test_audio.py` (volume range, sinks), `test_hotspot_stop.py` (first-boot log), `test_timers.py` (delete/edit API), `test_suspend.py`, `test_vnc.py`, `test_hosts_file.py`, `test_update_progress.py`, `test_updater.py`, `test_desktop_notifications.py`, `test_datetime.py`.
 - Live checks: `tools/ui-terminal.py`, `tools/ui-vnc.py`.
