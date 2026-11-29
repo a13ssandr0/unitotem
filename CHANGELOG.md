@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### Manager
+- The action buttons of the Updates and Raspberry Pi cards wrap on narrow screens ("Download" was cut off at 375 px).
 - The "Reconnecting..." overlay shows only after 2 s without a connection and the socket retries after 0.5 s, doubling up to 3 s (a browser network change dropped the websocket and flashed the overlay for a moment).
 - Updates page: each slot is two lines on narrow screens (version and chips on one line; below 600 px the action is an icon); the Raspberry Pi card (was Firmware) has a row "Firmware" showing the installed, `Custom` or `Custom (from <version>)` firmware; the EEPROM chip reads "Restart pending"; `Settings/Firmware/apply` takes `restart` and the manager restarts the device itself after the update ("Update and restart?").
 - The Qt boot splash draws the same logo and the slot/version line as Plymouth and "Starting viewer" under it (`bootsplash.py`, `splash.py`).
