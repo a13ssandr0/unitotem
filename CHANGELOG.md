@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### Manager
+- Network page: a wired interface is configured from its row (Automatic or Manual: address, prefix, gateway, DNS) with a profile of its own (`Wired end0`), the image's default profile shows as "Automatic (default)" and cannot be edited or deleted, and the lists follow NetworkManager by themselves (a watcher on its D-Bus signals pushes devices, connections and active connections, whoever changes them).
 - Updates page: the comparison of two versions follows dpkg and the updater (`utils/version.js`): `2026.12~dev10` is newer than `2026.12~dev9` (the page compared the text, offered "Install and restart" towards the older slot and showed the warning on the wrong one).
 - Updates page: slots, firmware and EEPROM in one card (a "Raspberry Pi" group under the slots, "Update firmware" inside it) with one "Check updates" button that looks for a new system and for newer firmware and EEPROM in the archive; the rows are two lines on narrow screens.
 - The Raspberry Pi card compares with the running system by itself (one check per start of the manager when none is cached) and has one button, "Check updates", which looks in the Raspberry Pi archive; the system source no longer offers the package over a newer firmware set left by an online update.
