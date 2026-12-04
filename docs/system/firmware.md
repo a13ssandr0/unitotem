@@ -162,6 +162,7 @@ Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware
 - Forced EEPROM downgrade on a Pi 4: `rpi-eeprom-update -f <older image>` refuses ("Bootloader downgrade refused") without `-y`; with `-y` it stages `pieeprom.upd`, `pieeprom.sig`, `recovery.bin`; one restart flashes it (bootloader 2026-05-17); `status` shows no pending update (the staged build is older than the installed one, as designed).
 - EEPROM update through the card on that Pi 4 (2026-05-17 -> 2026-10-30): "Update available", `Update and restart?`, progress (downloading, preparing), the chip "Restart pending" while the manager restarts the device, one restart, then "EEPROM 2026-10-30" with no chip and no file left on the FAT (about 75 s from the click to the page back). The boot unit's `rpi-eeprom-update -s -a` stages nothing for the default release (the policy of `-s`, see below), so the card is the update path.
 - `cleanup` called by the boot helper: leftovers of a flash (`pieeprom.upd`, `pieeprom.sig`, `RECOVERY.000`, installed build equal to the staged one) with `rpi-eeprom-update` replaced by a failing command (`UNITOTEM_EEPROM_TOOL=/bin/false`): the helper exits 1 with a warning and the three files are removed. The stock unit exited 2 at the flash boot on a field Pi 4 and left them (inferred: its `removePreviousUpdates` fails on the read-only FAT, see below).
+- Pi 5 8 GB, image 2026.12~dev11 (2026-12-04): the update from a 2026.11.69 slot with the repository's updater (the old one cannot order `~` versions) wrote the other slot (about 2.3 GB) and the trial boot (`tryboot`) confirmed it, with the bootloader 2024-09-23 (kernel 6.18.60+rpt-rpi-v8, the same `kernel8.img` as the Pi 4, boots on the Pi 5). The stock `rpi-eeprom-update.service` of 2026.11.69 had failed at its first boot (exit 2); with the drop-in of this image it succeeds. The offline check found the EEPROM 2024-09-23 -> 2026-11-16 (images of 2097152 bytes from `bootloader-2712/default`); the update through the card (`Update and restart?`, one restart, about 40 s from the click to the page back) flashed it: bootloader 2026-11-16, no `pieeprom.*`, `recovery.bin` or `RECOVERY.*` left on the FAT, `pending` false.
 
 ## Not covered
 
@@ -170,7 +171,6 @@ Environment variables (defaults in brackets): `UNITOTEM_FW_BOOT` [/boot/firmware
 - Pi 5 A/B EEPROM path (`rpieepromab`): not used.
 - Replay of an old signed InRelease (no `Valid-Until`).
 - Power cut between the two files of a pair, on hardware.
-- The bootloader's flash on a real Pi 5.
 - A firmware newer than the package (the archive and the package carried the same version).
 
 ## Automatic EEPROM staging (arm64 image)
