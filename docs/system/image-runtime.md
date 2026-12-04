@@ -139,6 +139,7 @@ Logs: syslog tags `unitotem-net-watchdog`, `unitotem-wifi-roam`; journald keeps 
 ## Rules and gotchas
 
 - Apt timers are masked, not disabled: package updates would re-enable them. They also could not take the dpkg lock (`/var/lib/dpkg` is pinned to the read-only ROOT), and background package changes would show up in `unitotem-ota-changes`. Updates go through OTA.
+- A package under test goes onto a running device without maintenance mode: remount `/` and `/var/lib/dpkg` (separate mount) read-write, `dpkg -i --force-confold` the `.deb` files with `TMPDIR` on DATA, `sync`, remount both read-only (a `trap` does it even on failure); run it detached with a time limit, the manager restarts. The slot keeps the change until the next OTA (`unitotem-ota-changes check` reports the generated `.pyc` files as `mixed`); the other slot is untouched. Measured on a Pi 5: two packages, about 40 MiB written to the SD, no reboot.
 - `unitotem-maintenance enter` stops the manager: a UI on the device loses its own connection, so start the operation detached.
 - Maintenance uses `systemctl stop`: the compositor is `Restart=always`, `pkill` would be undone.
 - `/var/lib/dpkg` is a separate bind mount: remount it separately from `/`.
