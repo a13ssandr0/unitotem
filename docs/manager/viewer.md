@@ -175,6 +175,28 @@ Commands from the manager (`target`, `window_id`):
 - Asset swap, headless: `cd unitotem-manager && .venv/bin/python tools/viewer-swap-test.py [PAGE] [--slow] [--tmp-root DIR] [--chrome PATH]`. Headless Chrome over CDP and a local HTTP server. Asserts: image to web never shows the iframe before its load event; a pending swap is abandoned by a newer asset; with `--slow`, a page held for 15 s is revealed after about 10 s and the image stays visible. Not in pytest (needs Chrome). Exit 0 pass, 1 assertion failed, 2 could not run.
 - Asset swap, on a node: `tools/viewer-swap-trace.py --direct --out-dir DIR [--prefix P] [--window N] [--seconds 70] [--offsets 0.3,1,2,4] [--no-screenshots]`, run on the node against DevTools at `127.0.0.1:9223`. It records every `show()` call, the container visibility, the web frame and screenshots after each image to web transition; it only observes. The node's sshd forbids tunnels, so the tunnel mode (`--host`, `--password-file`) is not usable there.
 
+## Video decode measurements (`tools/decode-bench`, 2026-12-04)
+
+`tools/decode-bench/decode-bench.py --host H --password-file F --videos DIR` plays the clips of `make-videos.sh` (the same moving picture in H.264 720p30, 1080p30, 1080p60, 2160p30, VP9, AV1 and HEVC at 1080p30) through the real viewer: a page served from the dev PC goes into a temporary playlist assigned to the first window, reports what Chromium says it can decode (`mediaCapabilities`, `canPlayType`) and, per clip after 1.5 s of start-up, the frames shown, `droppedVideoFrames` and the longest gap between two frames; the load is `/proc/stat` of the board once a second over ssh, as cores of the 4, against an idle baseline. The board needs a viewer window (a screen). `--no-remote-playback` sets `disableRemotePlayback` on the clips. Everything is put back at the end.
+
+Software decode (the `pi` profile asks for no decode feature, the `pi3` profile runs without GPU), Chromium 147 in CEF, 1920x1080 screen (1280x800 on the Pi 3), cores in use net of idle, drops over 12 s:
+
+| clip | Pi 3 B | Pi 4 8 GB | Pi 5 8 GB |
+|---|---|---|---|
+| H.264 720p30 | 28.7 fps, 14/357 dropped, 3.4 cores | 0/360, 0.87 | 0/360, 0.40 |
+| H.264 1080p30 | 11.4 fps, 133/266 dropped, 3.7 | 0/360, 1.53 | 0/360, 0.67 |
+| H.264 1080p60 | not run | 44.3 fps, 35/600 dropped, 3.5 | 59 fps, 0/720, 1.48 |
+| H.264 2160p30 | not run | not run | 30 fps, 0/360, 2.37 |
+| VP9 1080p30 | 12.4 fps, 138/277 dropped, 3.5 | 0/360, 1.82 | 0/360, 0.75 |
+| AV1 1080p30 | not run | 0/361, 2.02 | 0/360, 0.76 |
+| HEVC 1080p30 | not run | unplayable | unplayable |
+
+Peak SoC temperature: Pi 3 64 C, Pi 4 45 C, Pi 5 51 C (no throttling seen). The Pi 3 cannot play 1080p; the Pi 4 plays 1080p30 and its limit is 1080p60; the Pi 5 plays 4K30. HEVC is refused by the demuxer (`DEMUXER_ERROR_NO_SUPPORTED_STREAMS`): `libcef.so` carries `V4L2VideoDecoder` and `V4L2StatelessVideoDecoder` but no HEVC platform decoder (`PlatformHEVCDecoderSupport` and any HEVC decoder name are absent), so no flag can enable it in this build. The Pi 5 has no H.264 decoder and no encoder, only `rpi-hevc-dec`.
+
+Cast button: a `<video>` without `disableRemotePlayback` showed Chromium's cast overlay on a Pi 3 playing a clip; the attribute removes it (the viewer's video element has it since this date).
+
+A board with no screen has no viewer window: force the connector with `video=HDMI-A-1:1920x1080@60D` on the slot's kernel command line. `hdmi_force_hotplug=1` in `config.txt` does nothing with KMS (measured on a Pi 4: the connector stayed disconnected without modes).
+
 ## Welcome page graphics profile (measured 2026-11-14)
 
 Image 2026.11.53, NVIDIA 620 open on an RTX 2060 SUPER passed to a VM (4 vCPU), three outputs (2 x 3840x2160 at 60 Hz, 1 x 1920x1080 at 60 Hz), first-boot welcome page (`/unitotem-first-boot`, one OOPIF iframe per window). Tools: `tools/ubuntu-proto/kiosk-profile.py`, `tools/ubuntu-proto/welcome-ab.py` (DevTools on 9223: rAF cadence, browser trace, CPU of the display path), 10 s per phase.

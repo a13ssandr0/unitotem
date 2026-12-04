@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>decode-bench</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{width:100vw;height:100vh;object-fit:contain;display:block}</style>
+<body>
+<script>
+// Plays every clip of /v/manifest.json for SECONDS, in turn, and reports to /report what Chromium says it can decode and how
+// the playback went (frames shown and dropped, the longest gap between two shown frames).
+const q = new URLSearchParams(location.search);
+const SEC = Number(q.get('sec') || 12), BASE = Number(q.get('base') || 8), ONLY = (q.get('only') || '').split(',').filter(Boolean);
+const post = (o) => fetch('/report', {method: 'POST', body: JSON.stringify(o), keepalive: true}).catch(() => {});
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function capabilities(c) {
+  const out = {canPlayType: document.createElement('video').canPlayType(c.type)};
+  try {
+    const r = await navigator.mediaCapabilities.decodingInfo({type: 'file', video: {contentType: c.type, width: c.width, height: c.height, bitrate: c.bitrate, framerate: c.fps}});
+    out.supported = r.supported; out.smooth = r.smooth; out.powerEfficient = r.powerEfficient;
+  } catch (e) { out.capError = String(e).slice(0, 80); }
+  return out;
+}
+
+async function play(c) {
+  const caps = await capabilities(c);
+  post({event: 'caps', clip: c.name, ...caps});
+  const v = document.createElement('video');
+  v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  if (q.get('rp') === 'off') v.disableRemotePlayback = true;      // without it Chromium may overlay its cast button on the video
+  let err = null; v.addEventListener('error', () => { err = v.error ? `${v.error.code} ${v.error.message}`.slice(0, 120) : 'error'; });
+  v.src = '/v/' + c.file;
+  document.body.appendChild(v);
+  const ready = await new Promise(res => { v.addEventListener('canplay', () => res(true), {once: true}); v.addEventListener('error', () => res(false), {once: true}); setTimeout(() => res(false), 10000); });
+  if (!ready) { post({event: 'unplayable', clip: c.name, error: err || 'no canplay in 10 s'}); v.remove(); return; }
+  let frames = 0, last = 0, worst = 0;
+  const tick = (now) => { if (last) worst = Math.max(worst, now - last); last = now; frames++; v.requestVideoFrameCallback(tick); };
+  post({event: 'start', clip: c.name});
+  await v.play().catch(e => { err = String(e).slice(0, 80); });
+  v.requestVideoFrameCallback(tick);
+  const t0 = performance.now(); let q0 = v.getVideoPlaybackQuality();
+  await sleep(1500);                                   // the start-up is not measured
+  q0 = v.getVideoPlaybackQuality(); frames = 0; worst = 0; last = 0;
+  const m0 = performance.now();
+  post({event: 'measure_start', clip: c.name});
+  await sleep(SEC * 1000);
+  const q1 = v.getVideoPlaybackQuality(), secs = (performance.now() - m0) / 1000;
+  post({event: 'end', clip: c.name, shown: frames, fps: +(frames / secs).toFixed(1), total: q1.totalVideoFrames - q0.totalVideoFrames,
+        dropped: q1.droppedVideoFrames - q0.droppedVideoFrames, worstGapMs: Math.round(worst), error: err});
+  v.remove();
+}
+
+(async () => {
+  const manifest = await (await fetch('/v/manifest.json')).json();
+  post({event: 'hello', ua: navigator.userAgent, dpr: devicePixelRatio, screen: `${innerWidth}x${innerHeight}`});
+  post({event: 'baseline_start'}); await sleep(BASE * 1000); post({event: 'baseline_end'});
+  for (const c of manifest) { if (!ONLY.length || ONLY.includes(c.name)) await play(c); }
+  post({event: 'done'});
+})();
+</script>

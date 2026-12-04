@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### Manager
+- The viewer's video element sets `disableremoteplayback`: Chromium overlaid its cast button on a playing video (seen on a Pi 3).
 - Network page: a wired interface is configured from its row (Automatic or Manual: address, prefix, gateway, DNS) with a profile of its own (`Wired end0`), the image's default profile shows as "Automatic (default)" and cannot be edited or deleted, and the lists follow NetworkManager by themselves (a watcher on its D-Bus signals pushes devices, connections and active connections, whoever changes them).
 - Updates page: the comparison of two versions follows dpkg and the updater (`utils/version.js`): `2026.12~dev10` is newer than `2026.12~dev9` (the page compared the text, offered "Install and restart" towards the older slot and showed the warning on the wrong one).
 - Updates page: slots, firmware and EEPROM in one card (a "Raspberry Pi" group under the slots, "Update firmware" inside it) with one "Check updates" button that looks for a new system and for newer firmware and EEPROM in the archive; the rows are two lines on narrow screens.
@@ -25,6 +26,7 @@
 - A playlist loaded at start was never bound to the clients' push: an edit (duration, name, enable) changed the playlist but the page kept the old value until a reload. `PlaylistsManager.set_binder` binds every playlist, loaded, created or restored.
 
 #### Image and build
+- `tools/decode-bench`: plays clips of several codecs through the real viewer of a board and reports what Chromium can decode, the dropped frames and the CPU load (no root login, the manager API and ssh as the administrator).
 - Offline update: `unitotem-release bundle` packs a signed release into one `.update` tar; `unitotem-update install-bundle FILE` verifies it like an online fetch (keys, manifest signature, sha256, `not-newer`) and writes the other slot, then deletes the file; `status` reports `upload_dir`; new codes `bad-bundle`, `bundle-path`, `arch-mismatch` (a release for another architecture is refused, online too); uploads older than a day are removed at the start of fetch, install-bundle and repair.
 - Raspberry Pi firmware and EEPROM are checked against the running system's own packages, offline, by default (`unitotem-firmware check --source system`); the Raspberry Pi archive is an explicit second source (`--source archive`); `status` and `check` report the `source`; `apply` stages from the cached check's source and refuses with `no-check` when none is cached.
 - Firmware files version: the arm64 image and the preboot card record the firmware they carry in `unitotem-firmware.json` on the FAT (`raspi-firmware` version from dpkg, sha256 of bootcode/start/fixup; `make-boot-tree.sh`, `verify-image.sh`); `unitotem-firmware status` reports the recorded set, else the package version, else `files.custom` with `files.package`.
