@@ -238,3 +238,22 @@ Method: `tools/decode-bench`; the GPU profile was changed on the device for the 
 - 4K60: a Pi 4 needs `hdmi_enable_4kp60=1` (set in `[pi4]` since 2026-12-05); without it `wlr-randr --custom-mode 3840x2160@60` fails and 3840x2160@30 works. A Pi 5 accepts 3840x2160@60 with no option. A Pi 3 refuses every mode above 1080p: `vc4-drm: The core clock cannot reach frequencies high enough to support 4k @ 60Hz` (its EDID modes are filtered by the kernel).
 - Forcing a 4K sink: copy a 4K EDID into `/sys/kernel/debug/dri/N/HDMI-A-1/edid_override`, write `on-digital` to the connector's `status`, restart `unitotem-compositor` (a running compositor does not rescan). Reset: write `reset` (not `echo reset` with a newline) to `edid_override`. Writing `detect` to `status` clears the cmdline force: write `on-digital` again.
 - Software decode at 3840x2160@60 (12 s, cores net of idle), Pi 5: 720p30 0.34, 1080p30 0.70, 1080p60 54 fps 245/722 dropped 1.45, 2160p30 24 fps 91/360 dropped 3.5, VP9 1080p30 0.87, AV1 1080p30 0.86 (all 0 dropped except those named). Pi 4: every clip drops 33-39 % (about 21 fps, 1080p30 2.4 cores, 2160p30 9 fps, 3.8 cores): the compositor at 4K60 leaves no margin on a Pi 4. A Pi 4 at 1080p: see the table above.
+
+## Transcoding speed (measured 2026-12-05)
+Debian trixie `ffmpeg` 7.1.5 (arm64, from the archive, run from `/run`; the image already carries `libavcodec61`, so the package adds about 9 MB). Input clips: `tools/decode-bench` set (a mandelbrot test pattern, hard to encode). Manager stopped, output to tmpfs. Speed = encoded seconds per wall second (1.0 = real time). Software = `libx264 -preset veryfast -crf 23 -profile:v main`; hardware = `h264_v4l2m2m` (bcm2835-codec).
+
+| Case | Pi 3 | Pi 4 | Pi 5 |
+|---|---|---|---|
+| HEVC 1080p30 to H.264 720p30 | 0.34x | 0.97x | 2.2x |
+| HEVC 1080p30 to H.264 1080p30 | 0.22x | 0.59x | 1.4x |
+| H.264 1080p60 to 1080p30 | 0.17x | 0.52x | 1.2x |
+| H.264 1080p30 to 720p30 | 0.32x | 1.04x | 2.4x |
+| H.264 2160p30 to 1080p30 | not run | 0.36x | 0.89x |
+| VP9 1080p30 to H.264 1080p30 | not run | 0.65x | 1.4x |
+| H.264 1080p30 to 720p, hardware | 0.64x | 1.8x | no encoder |
+| H.264 1080p30 to 1080p, hardware | 0.79x | 1.4x | no encoder |
+
+- Pi 5: no `/dev/video` encoder (`h264_v4l2m2m` fails to open a device); software is faster than real time down to 1080p.
+- Hardware encode is faster than software on a Pi 3 and a Pi 4 but writes about 2.6x the bytes at the bitrate used (10.5 MB against 4.0 MB for the same 12 s clip at 720p; bitrate set by hand, quality not compared).
+- A 10 minute clip needs about 10 minutes on a Pi 4 (software, 720p) and 30 minutes on a Pi 3.
+- Check: the HEVC to H.264 720p30 file made this way plays on a Pi 3 in the viewer: 29.4 fps, 10/359 dropped, 3.1 cores.
