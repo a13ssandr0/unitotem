@@ -28,6 +28,7 @@ Component documentation of the UniTotem repository. System docs describe the ima
 - [legacy-import.md](manager/legacy-import.md): import of a 2.x node (settings, media, timers) and its migration by the deploy.
 - [layout-and-ticker.md](manager/layout-and-ticker.md): window layouts and the RSS ticker.
 - [viewer.md](manager/viewer.md): fullscreen CEF windows, Qt splash, compositor units, on-screen keyboard.
+- [native-viewer.md](manager/native-viewer.md): migration of the viewer to native Qt rendering, spikes and package census.
 - [cef.md](manager/cef.md): CEF runtime, Wayland Views API, CEF and wheel builds, codecs, hardware decode.
   - [cef/wayland-design.md](manager/cef/wayland-design.md), [cef/pr-cef.md](manager/cef/pr-cef.md), [cef/pr-cefpython.md](manager/cef/pr-cefpython.md): Wayland patch design and upstream PR texts.
   - [cef/lean-build.md](manager/cef/lean-build.md): reduced CEF build study.
