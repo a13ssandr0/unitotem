@@ -10,6 +10,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Upload check: the web UI reads a video's header before uploading (Mediabunny, MediaInfo WebAssembly for AVI/WMV/TS) and warns when the board may drop frames or cannot play it, with a better format; `Scheduler/media_limits` carries the rules per board.
 - The viewer's video element sets `disableremoteplayback`: Chromium overlaid its cast button on a playing video (seen on a Pi 3).
 - Network page: a wired interface is configured from its row (Automatic or Manual: address, prefix, gateway, DNS) with a profile of its own (`Wired end0`), the image's default profile shows as "Automatic (default)" and cannot be edited or deleted, and the lists follow NetworkManager by themselves (a watcher on its D-Bus signals pushes devices, connections and active connections, whoever changes them).
 - Updates page: the comparison of two versions follows dpkg and the updater (`utils/version.js`): `2026.12~dev10` is newer than `2026.12~dev9` (the page compared the text, offered "Install and restart" towards the older slot and showed the warning on the wrong one).
