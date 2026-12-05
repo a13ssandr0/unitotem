@@ -4,6 +4,9 @@
 
 ### unitotem-system (since 2022-11-01)
 
+#### System
+- Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
+
 #### Manager
 - The viewer's video element sets `disableremoteplayback`: Chromium overlaid its cast button on a playing video (seen on a Pi 3).
 - Network page: a wired interface is configured from its row (Automatic or Manual: address, prefix, gateway, DNS) with a profile of its own (`Wired end0`), the image's default profile shows as "Automatic (default)" and cannot be edited or deleted, and the lists follow NetworkManager by themselves (a watcher on its D-Bus signals pushes devices, connections and active connections, whoever changes them).

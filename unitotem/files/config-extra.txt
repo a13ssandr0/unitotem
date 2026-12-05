@@ -23,6 +23,8 @@ dtoverlay=vc4-kms-v3d
 dtparam=audio=on
 # Pi 4 only: raises the SoC clock to 1.8GHz.
 arm_boost=1
+# Pi 4 only: 4Kp60 on HDMI0 (the firmware limits the pixel clock to 300 MHz without it).
+hdmi_enable_4kp60=1
 
 [pi5]
 dtoverlay=vc4-kms-v3d-pi5
