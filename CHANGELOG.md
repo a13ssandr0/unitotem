@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Docs: native viewer Phase 0 measured on a Pi 3, Pi 4 and Pi 5 (QtMultimedia video, FFmpeg decode matrix, Qt Quick graphics, QtWebEngine in one scene, PDF render time).
 - Docs: transcoding speed of `ffmpeg` (software and V4L2 hardware H.264) measured on a Pi 3, Pi 4 and Pi 5.
 - Docs: hardware decode and 4K60 limits measured on a Pi 3, Pi 4 and Pi 5 (`AcceleratedVideoDecoder` gate, HEVC blocked by the column pixel formats, Pi 3 refuses 4K).
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
