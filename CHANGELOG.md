@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Tools: `tools/vm-compare/scenes` (QML No Assets scene, offscreen renderer, vector-text experiment); docs: text fidelity of Qt against the CEF page (SSIM 0.9945 with vector text).
 - Docs: identical-VM comparison test bed built and calibrated (static scenes bit-exact, Welcome animation phase-matched).
 - Tools: `tools/vm-compare` (SSIM screenshot comparison, noise calibration, tests); docs: telemetry design note, PDF page cache sizes.
 - Docs: Qt 6.12.1 and QtWebEngine 6.140 (Chromium 140) tested from the PySide6 wheels on a Pi 3, Pi 4 and Pi 5; Pi 3 video works with an ES 2.0 context; decisions of 2026-12-06.
