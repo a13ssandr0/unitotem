@@ -11,6 +11,7 @@ Component documentation of the UniTotem repository. System docs describe the ima
 - [firmware.md](system/firmware.md): Raspberry Pi boot firmware and EEPROM: status, check, apply, verification.
 - [storage-and-persistence.md](system/storage-and-persistence.md): partitions, read-only root, DATA overlays.
 - [image-runtime.md](system/image-runtime.md): services, timers, network, Wayland session, maintenance mode on a deployed image.
+- [telemetry.md](system/telemetry.md): anonymous telemetry design and data-protection note, open for legal review.
 - [states-and-access.md](system/states-and-access.md): every state a node can be in (running, first access, volatile, trial, rolled back, maintenance, fallback kinds) and how to reach each.
 - [ab-updates.md](system/ab-updates.md): whole-image A/B updates, health-gated confirm, rollback, automatic policy.
 - [release.md](system/release.md): release tooling, signing keys and the version scheme.

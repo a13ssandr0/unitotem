@@ -106,7 +106,7 @@ Method: `QMediaPlayer` + `VideoOutput` fullscreen on labwc (Wayland), 12 s, fram
 ## Decisions (user, 2026-12-06)
 - Pi 3 video: a zero-copy path of our own (V4L2 DRM_PRIME frames as an EGLImage external texture or a Wayland dmabuf subsurface), as Kodi did; QtMultimedia has none, so it is new code. The Qt 6.12 result below shows a simpler route that already displays; zero copy stays the goal for CPU cost.
 - Web pages: QtWebEngine on the Chromium 140 base (Qt 6.11 and 6.12 / WebEngine 6.140), "better than nothing"; CEF 147 stays as the selectable fallback.
-- PDF cache: on disk, no size limit, but pages are stored compressed (PNG or JPEG, never PPM) so the cache does not grow to many times the PDF; to be measured.
+- PDF cache: on disk, no size limit, but pages are stored compressed (never PPM) so the cache does not grow to many times the PDF. Measured 2026-12-06 at 1920x1080 against the PDF size: a text and vector page of a 34 KiB PDF: PPM 6075 KiB (179x), PNG 550 KiB, JPEG q90 637 KiB, lossless WebP 20 KiB (0.6x), lossy WebP q92 364 KiB; its mostly empty page: lossless WebP 2 KiB, PNG 14 KiB; a full-page photographic PDF of 158 KiB: PPM 6075 KiB (38x), PNG 1278 KiB, lossless WebP 964 KiB, JPEG q90 219 KiB (1.4x), lossy WebP q92 184 KiB (1.2x). Rule: store each page as lossless WebP and as lossy WebP q92 and keep the smaller when the lossless one exceeds 3 times the PDF page share; Qt reads WebP through `qtimageformats` (in the build stages).
 - yt-dlp: discussed only at the end of the migration; the assessment above is kept.
 
 ## Qt 6.12.1 and QtWebEngine 6.140 from the PySide6 wheels (2026-12-06)
