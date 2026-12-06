@@ -109,3 +109,5 @@ Files (beside `--assets_file`, default `/etc/unitotem/`; uploads in `/var/lib/un
 - Related: `test_remote_transfer.py`, `test_remote_filecache.py`, `test_viewer_lockdown.py`.
 - `test_asset_schedule.py`: scheduled enable/disable, save of a scheduled change, ownership, timer lookups.
 - `test_layout_controller.py` covers playback and layout reconciliation (`WebviewManager` with a temporary `viewer_assignments.json`).
+
+- Editing the asset that is on screen: a changed address, fit, background colour, zoom or pinch setting shows it again at once on every pane of the playlist (`PlaylistLoop.send_view`, a new `Show`: the media starts over); a changed volume or mute is `SetAssetAudio` and does not restart it; name, dates and duration change nothing on screen. `edit_asset` calls `WebviewManager.asset_view_changed` / `asset_audio_changed`.
