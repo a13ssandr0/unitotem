@@ -197,7 +197,7 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 - SSIM: plain bar 0.990; two lanes with seconds 0.989; markup and decorations 0.986; 56 px `it-IT` 0.983 (residual: glyph phase 0.1-0.2 px). Pi 5: 60 fps, 0.03-0.1 cores.
 
 ### Integration (`native/app.py`, `stage.py`, `keyboard.py`)
-- Selection: `UNITOTEM_VIEWER_BACKEND=native` or `viewer_backend` in the viewer settings; CEF stays the default. `native/app.py` runs in the manager process: one `StageController` and `QQuickView` per output, commands handled like `unitotem_viewer/app.py::_handle_command`; `cdp.py` stays for focus, keys and language through the engine's debugging port (`NativeCdp`).
+- Selection: `UNITOTEM_VIEWER_BACKEND=native` or `viewer_backend` in the viewer settings; native is the default, `cef` selects the retired CEF viewer. `native/app.py` runs in the manager process: one `StageController` and `QQuickView` per output, commands handled like `unitotem_viewer/app.py::_handle_command`; `cdp.py` stays for focus, keys and language through the engine's debugging port (`NativeCdp`).
 - A PDF Show (`/pdf-view?...`) becomes the `pdf` pane; `/uploaded/NAME` is read from the uploads directory, not over https. PDF cache `/var/lib/unitotem/pdf-cache` (`UNITOTEM_PDF_CACHE`), pruned from the playlists' PDFs at most once a minute (`pdf.prune_cache`).
 - `bg_color: null` keeps the automatic background. A window reports its first frame after its first pane has loaded, so the boot splash stays until real content is drawn.
 - Welcome Wi-Fi comes from `first_boot_extra()`, fetched again on every address change and first-boot Show.
