@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Docs: Qt 6.12.1 and QtWebEngine 6.140 (Chromium 140) tested from the PySide6 wheels on a Pi 3, Pi 4 and Pi 5; Pi 3 video works with an ES 2.0 context; decisions of 2026-12-06.
 - Docs: Pi 3 video cause (no `texture_rg` on VC4) and tests with Qt and mpv; QtWebEngine and Chromium versions; yt-dlp assessment; PDF page cache design (native viewer).
 - Docs: native viewer Phase 0 measured on a Pi 3, Pi 4 and Pi 5 (QtMultimedia video, FFmpeg decode matrix, Qt Quick graphics, QtWebEngine in one scene, PDF render time).
 - Docs: transcoding speed of `ffmpeg` (software and V4L2 hardware H.264) measured on a Pi 3, Pi 4 and Pi 5.
