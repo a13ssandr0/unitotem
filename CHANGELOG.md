@@ -17,6 +17,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Boot: the viewer no longer shows the ring alone for a moment before the wordmark: the boot page reports its first frame only after its web font is loaded (and preloads it).
 - Editing the fit, background, zoom, pinch setting or address of the asset on screen shows it again at once (it waited for the next showing); test `test_asset_view_refresh.py`.
 - Tools: `tools/qt-build` builds Qt 6.12.1, QtWebEngine 6.140 (Chromium 140, proprietary codecs) and PySide6 6.12.1 as `unitotem-qt6` and `python3-unitotem-pyside6` under `/usr/lib/unitotem-qt` (amd64 and arm64 cross build done; measured on a Pi 3 and Pi 4).
 - Upload check: the web UI reads a video's header before uploading (Mediabunny, MediaInfo WebAssembly for AVI/WMV/TS) and warns when the board may drop frames or cannot play it, with a better format; `Scheduler/media_limits` carries the rules per board.
