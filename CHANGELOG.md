@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Image: own Qt 6.12 packages (trimmed, 314 MB amd64 / 302 MB arm64 installed) in the stage-1 set, `verify-image.sh` checks, licence notices (SBOMs, Chromium credits); `unitotem-viewer` depends on them.
 - Tools: `tools/vm-compare/scenes` (QML No Assets scene, offscreen renderer, vector-text experiment); docs: text fidelity of Qt against the CEF page (SSIM 0.9945 with vector text).
 - Docs: identical-VM comparison test bed built and calibrated (static scenes bit-exact, Welcome animation phase-matched).
 - Tools: `tools/vm-compare` (SSIM screenshot comparison, noise calibration, tests); docs: telemetry design note, PDF page cache sizes.

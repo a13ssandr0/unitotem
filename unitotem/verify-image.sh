@@ -215,7 +215,7 @@ fi
 for _t in sgdisk sfdisk partx resize2fs e2fsck dumpe2fs mke2fs blkid readlink dd udevadm; do
     chk "$_t is in the initramfs hook list (layout and growth of DATA)" file_has "$R/usr/share/unitotem-ota/ota-initrd.list" "(^|[[:space:]])${_t}([[:space:]]|\$)"
 done
-for pkg in unitotem unitotem-manager unitotem-node unitotem-viewer python3-cefpython3 plymouth-theme-unitotem; do
+for pkg in unitotem unitotem-manager unitotem-node unitotem-viewer python3-cefpython3 unitotem-qt6 python3-unitotem-pyside6 plymouth-theme-unitotem; do
     chk "package $pkg is installed" bash -c "grep -qx 'Package: $pkg' $R/var/lib/dpkg/status"
 done
 want=3e; [ "$ARCH" = arm64 ] && want=b7   # ELF e_machine: 0x3e x86-64, 0xb7 aarch64 (no `file` needed: it is not on every build host)
@@ -227,6 +227,16 @@ chk "libcef.so is the same architecture too" bash -c "[ \"\$(od -An -tx1 -j18 -N
 chk "CEF libraries are stripped (libcef.so < 600 MB; an unstripped aarch64 build is 1980 MB)" bash -c "[ -s '$CEFD/libcef.so' ] && [ \$(stat -c %s '$CEFD/libcef.so') -lt 629145600 ]"
 chk "no virtualenv left (the manager runs on the system Python since 3.0.0~dev5)" bash -c "[ ! -e '$R/var/unitotem-venv' ]"
 chk "the viewer's Qt comes from Debian packages (python3-pyside6.qtwidgets)" installed python3-pyside6.qtwidgets
+# Own Qt 6.12 + QtWebEngine (native viewer) next to Debian's PySide6 (CEF viewer): separate trees, neither shadows the other
+QT="$R/usr/lib/unitotem-qt"
+chk "the viewer package depends on the own Qt packages and keeps the CEF and Debian PySide6 dependencies" bash -c "d=\$(awk '/^Package: unitotem-viewer\$/{f=1} f&&/^Depends:/{print; exit}' '$R/var/lib/dpkg/status'); for p in unitotem-qt6 python3-unitotem-pyside6 python3-cefpython3 python3-pyside6.qtwidgets; do case \"\$d\" in *\"\$p\"*) ;; *) exit 1;; esac; done"
+chk "every package that unitotem-qt6 and python3-unitotem-pyside6 depend on is installed" bash -c "for k in unitotem-qt6 python3-unitotem-pyside6; do awk -v p=\"\$k\" 'BEGIN{RS=\"\";FS=\"\\n\"} \$1==\"Package: \" p {for(i=1;i<=NF;i++) if(\$i ~ /^Depends:/) print substr(\$i,10)}' '$R/var/lib/dpkg/status'; done | tr ',' '\n' | sed 's/^ *//; s/ .*//' | sort -u | while read -r d; do [ -z \"\$d\" ] || awk -v p=\"\$d\" 'BEGIN{RS=\"\";FS=\"\\n\"} \$1==\"Package: \" p {for(i=1;i<=NF;i++) if(\$i==\"Status: install ok installed\") f=1} END{exit !f}' '$R/var/lib/dpkg/status' || { echo missing \"\$d\" >&2; exit 1; }; done"
+chk "own Qt libraries are for this architecture (libQt6Core, libQt6WebEngineCore, PySide6 QtCore)" bash -c "for f in '$QT/lib/libQt6Core.so.6' '$QT/lib/libQt6WebEngineCore.so.6' '$QT'/python/PySide6/QtCore.abi3.so; do [ -s \"\$f\" ] && [ \"\$(od -An -tx1 -j18 -N1 \"\$f\" | tr -d ' ')\" = $want ] || exit 1; done"
+chk "QtWebEngineProcess is executable and its resources are present (pak, ICU data, en-US locale)" bash -c "test -x '$QT/libexec/QtWebEngineProcess' && test -s '$QT/resources/qtwebengine_resources.pak' && test -s '$QT/resources/icudtl.dat' && test -s '$QT/translations/qtwebengine_locales/en-US.pak'"
+chk "own Qt has the Wayland client platform, the EGL integration, Quick Controls Basic and the WebEngine QML module" bash -c "test -s '$QT/plugins/platforms/libqwayland.so' && test -s '$QT/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so' && test -s '$QT/qml/QtQuick/Controls/Basic/qmldir' && test -s '$QT/qml/QtWebEngine/qmldir'"
+chk "own Qt carries no build tools, no GTK or tslib plugin and no Wayland compositor API" bash -c "! test -e '$QT/libexec/moc' && ! test -e '$QT/libexec/gn' && ! test -e '$QT/plugins/platformthemes/libqgtk3.so' && ! test -e '$QT/plugins/generic/libqtslibplugin.so' && ! test -e '$QT/plugins/wayland-graphics-integration-server' && ! ls '$QT'/lib/libQt6WaylandCompositor.so* >/dev/null 2>&1"
+chk "own Qt is not in the global library path and does not replace Debian's PySide6 (the CEF viewer imports it)" bash -c "! grep -rqs unitotem-qt '$R/etc/ld.so.conf.d' '$R/etc/ld.so.conf' && ls '$R'/usr/lib/python3/dist-packages/PySide6/QtCore*.so >/dev/null 2>&1 && ! test -e '$R/usr/lib/python3/dist-packages/PySide6/Qt/lib/libQt6WebEngineCore.so.6'"
+chk "own Qt ships its licence files (copyright, Chromium notices, SBOM)" bash -c "D='$R/usr/share/doc/unitotem-qt6'; test -s \"\$D/copyright\" && test -s \"\$D/chromium-third-party.txt.gz\" && test -s \"\$D/LICENSE.Chromium\" && test -s \"\$D/sbom/qtwebengine-6.140.0.spdx.gz\" && test -s '$R/usr/share/doc/python3-unitotem-pyside6/copyright'"
 chk "the manager unit is Type=notify (the viewer sends READY after its first frame)" bash -c "grep -q '^Type=notify' '$R/usr/lib/systemd/system/unitotem-manager.service'"
 
 echo "== Screen must never go black by itself"

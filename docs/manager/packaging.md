@@ -91,3 +91,4 @@ Runtime units and config:
 ## Tests
 - `python -m pytest` from the repository root (see [testing.md](testing.md)); `debian/tests/unit` repeats it against the installed package.
 - `tools/build-debs.sh` runs `lintian --info --display-info` on every built `.deb`.
+- `unitotem-viewer` depends on `unitotem-qt6` and `python3-unitotem-pyside6` (own Qt 6.12 build under `/usr/lib/unitotem-qt`); these two come from `tools/qt-build`, not from `tools/build-debs.sh`; the CEF viewer dependencies stay (the viewer is chosen per node by `viewer_backend`).

@@ -311,3 +311,4 @@ Kept because they are hard dependencies: `libavfilter10`/`libavcodec61` with `li
 - `python3 tools/release/test_pkglock.py`: lock logic, offline.
 - `tools/release/test_preboot_image.sh` (privileged container): `make-boot-tree.sh` (firmware and stage-2 inputs, firmware json, manifest, engine appended or kept when identical in a zstd-plus-appended initrd, refusals), `make-preboot-image.sh --tree` and `--image` (byte-identical cards, refusals), `write-preboot.sh --tree`. Stage 3 seeding from the tree is not covered: it runs only in a build.
 - No automated test boots an image or runs the stage scripts.
+- Own Qt 6.12: the required set in `build/extra-debs/<arch>/` includes `unitotem-qt6` and `python3-unitotem-pyside6` for the target architecture (`unitotem-manager/tools/qt-build/publish-debs.sh`); `verify-image.sh` has an own-Qt section. Details in [../manager/native-viewer.md](../manager/native-viewer.md).
