@@ -15,7 +15,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
-- Tools: `tools/qt-build` builds Qt 6.12.1, QtWebEngine 6.140 (Chromium 140, proprietary codecs) and PySide6 6.12.1 as `unitotem-qt6` and `python3-unitotem-pyside6` under `/usr/lib/unitotem-qt` (amd64 done).
+- Tools: `tools/qt-build` builds Qt 6.12.1, QtWebEngine 6.140 (Chromium 140, proprietary codecs) and PySide6 6.12.1 as `unitotem-qt6` and `python3-unitotem-pyside6` under `/usr/lib/unitotem-qt` (amd64 and arm64 cross build done; measured on a Pi 3 and Pi 4).
 - Upload check: the web UI reads a video's header before uploading (Mediabunny, MediaInfo WebAssembly for AVI/WMV/TS) and warns when the board may drop frames or cannot play it, with a better format; `Scheduler/media_limits` carries the rules per board.
 - The viewer's video element sets `disableremoteplayback`: Chromium overlaid its cast button on a playing video (seen on a Pi 3).
 - Network page: a wired interface is configured from its row (Automatic or Manual: address, prefix, gateway, DNS) with a profile of its own (`Wired end0`), the image's default profile shows as "Automatic (default)" and cannot be edited or deleted, and the lists follow NetworkManager by themselves (a watcher on its D-Bus signals pushes devices, connections and active connections, whoever changes them).
