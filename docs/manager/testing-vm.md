@@ -75,3 +75,7 @@ Paths: relative to `unitotem-manager/`
 8. GPU domain: `virsh destroy`, `undefine --keep-nvram`, `define` the other XML, `start`.
 
 Package build and CEF rebuild: [packaging.md](packaging.md), [cef.md](cef.md).
+- Compare VM stacks with `grim` over ssh: a native Qt window after a scene change appears partly redrawn in the virtio scanout, so `virsh screenshot` cannot be used for it.
+- The image's `apt` is in a force-depends state (`libclang1-19` and the compilers purged): install packages with `apt-get download` and `dpkg -i`.
+- To reach the Welcome page in a VM: `gpasswd -d admin sudo` plus an empty default playlist, then restart the manager (a restart with a playlist shows the playlist).
+
