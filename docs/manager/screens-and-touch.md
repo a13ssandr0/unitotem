@@ -18,6 +18,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 | `P` `system/screens/serial.py` | Raw serial commands (RS-232 / USB-serial) |
 | `P` `system/screens/gpio.py` | GPIO relay or button via libgpiod (API 2) |
 | `P` `system/screens/_exec.py` | Subprocess helper off the event loop (`ToolMissing`, `ToolTimeout`) |
+| `P` `system/screens/brightness.py` | Backlight devices (sysfs), percent/range mapping, write coalescing |
 | `P` `models/screen_control.py` | `OutputConfig`, `ScreenControl` store (`screen_control.json`) |
 | `P` `api/display_screens.py` | `Settings/Display/Screens/*` |
 | `P` `api/display_identify.py` | `Settings/Display/Screens/identify`, a base of `Screens` |
@@ -49,6 +50,12 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 - Errors are typed: `Bus /dev/i2c-N does not exist` raises `BusNotFound`, `DDC communication failed` raises `CommunicationFailed`, `VCP xx ERR` (unsupported code) returns `None`, not an error.
 - ddcutil runs as a CLI subprocess, not through the libddcutil binding: the ABI differs between 1.4 and 2.x and a hung I2C transaction must be killable by timeout. 2.2 has no JSON output: everything is parsed from text.
 - The `ddc` power-off value is the first of `04, 05, 02, 03` that the monitor advertises (`04` when it advertises none). The wake reset (`05` then `01`) goes only to a monitor believed off: `05` switches an active one off.
+- Brightness (percent 0-100): `backlight` backend = `/sys/class/backlight/<name>` (laptop and DSI panels, the Raspberry Pi touch display), written directly as root (logind `SetBrightness` is for unprivileged session programs; `systemd-backlight@.service` saves at shutdown and restores at boot, clamped to at least 5 % of max by default); `ddc` backend = VCP `10`, range 0..max with max read from the monitor (not always 100). An output uses its backlight when one is matched, else DDC; otherwise it is unavailable with a reason. CEC and the compositor have no brightness.
+- Backlight match: the `device` symlink names the DRM connector (`cardN-eDP-1`); a device with no connector goes to the only internal output (eDP, LVDS, DSI) when exactly one of each exists; several devices on one connector: firmware, then platform, then raw. A backlight never goes below 1 % (raw 1); DDC allows 0.
+- The probe reads VCP `10` once (`ddc_brightness_max`, `ddc_brightness`); a monitor believed off is not asked.
+- Writes: only the newest value per output, at least 0.25 s apart for DDC and 0.05 s for a backlight; the wanted percent is saved once per burst.
+- The wanted percent is stored per output (`brightness`). A monitor believed off (commanded off, absent or not driven) gets it after the wake (retries at 1, 4, 10, 30, 60 s), at manager start and after resume (`apply_all` at the end of `wake_all`).
+- Measured on an LG Ultrafine on HDMI: range 0..100, DDC write 0.2-0.5 s, read 0.2-0.8 s.
 - Blind mechanisms (`ddc`, `cec`, `serial`, `gpio`): the compositor cannot see a monitor in standby. The commanded state is stored in `/var/lib/unitotem/screen_state.json` (`commanded_off`: `{mechanism, at}`; override with `UNITOTEM_SCREEN_STATE`), forgotten on switch-on or when the output disappears. A switch-on tries that mechanism first.
 - DDC power-off is never default. Read-back of `D6`: `01` on, `04/02/03` standby, `05` off, `None` unanswered.
 - CEC implements standby, on and power status only (no input select; volume is relative and mute a toggle), via `cec-ctl` of v4l-utils over the kernel CEC API (`/dev/cec*`), not libcec. A playback logical address with OSD name `UniTotem` is claimed once, when the adapter has none (the kernel keeps it across hot-plugs). On: `--to 0 --image-view-on`, `--active-source phys-addr=<adapter's physical address>`; off: `--to 0 --standby`. The Raspberry Pi `vc4_hdmi` exposes one adapter per HDMI port (Pi 4: `/dev/cec0` HDMI-A-1, `/dev/cec1` HDMI-A-2); desktop Intel, AMD and NVIDIA GPUs generally have none.
@@ -90,7 +97,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 `Settings/Display/` (admin, `bounds` any user): `displays(viewer_id?)`, `orientation` / `set_orientation(viewer_id, window_id, orientation)`, `flip` / `set_flip`, `gpu_feature_stats()` (CDP `SystemInfo.getInfo` on the local viewer's loopback port), `allow_insecure_certs` / `set_allow_insecure_certs(allow)` (applied at the next viewer start), `bounds(viewer_id, window_id)`.
 
 Files (directory of `--assets_file`, default `/etc/unitotem/`):
-- `screen_control.json`: per output `{on_mechanism, off_mechanism, power_on_at_start, wol, serial, gpio, cec_device, identity, ddc_bus, ddc_capabilities, ddc_features}`. Atomic writes. Legacy mechanism name `x` reads as `output`.
+- `screen_control.json`: per output `{on_mechanism, off_mechanism, power_on_at_start, wol, serial, gpio, cec_device, identity, ddc_bus, ddc_capabilities, ddc_features, brightness, ddc_brightness_max, ddc_brightness}`. Atomic writes. Legacy mechanism name `x` reads as `output`.
 - `touch_map.json`: `{mapping: {key: output}, orientation: {key: {turn 0-3, flip 0-2}}, calibration: {key: [6 floats]}}`.
 - `viewer_settings.json` (same directory): key `modes`, `local-webview|<output>` = `{width, height, refresh_mhz}`, written by `confirm_mode`, replayed by the viewer's `output_transform.py`.
 - `/var/lib/unitotem/screen_state.json`: `{commanded_off: {output: {mechanism, at}}}`.
@@ -104,7 +111,8 @@ Config models:
 
 External tools: `wlr-randr`, `wlopm`, `ddcutil`, `cec-ctl`, `unitotem-boot-orientation`, python `gpiod`, libinput (`libinput.so.10`). Subprocess timeouts: ddcutil detect 60 s, capabilities 90 s, getvcp/setvcp 15 s, cec-ctl transmit 20 s, `--list-devices` 10 s, ddcutil `--version` 10 s, wlr-randr 10-15 s.
 
-Backup: only `touch` (the mapping, not orientation or calibration) is a backup part. `screen_control.json` is not in backups.
+Backup: `touch` (the mapping, not orientation or calibration) and `screens` (`OutputConfig` without the probe fields, so the wanted `brightness` is included) are backup parts.
+- `brightness(name)`, `set_brightness(name, brightness)` (permission `power`): the answer and every later change come on `Settings/Display/Screens/brightness` as `{name, brightness: {available, reason, backend (ddc|backlight), percent, min, max, raw_max, deferred, pending, error}}`; `screens` entries carry the same `brightness`.
 
 ## Rules and gotchas
 - Touch methods, in this order: automatic (libinput calibration matrix follows the output transform), four-quadrant mapping, exact-point calibration. The UI is a guided step view in plain words. Test against a real panel, never only a virtual device.
@@ -134,3 +142,4 @@ Backup: only `touch` (the mapping, not orientation or calibration) is a backup p
 ## Tests
 
 - `pytest manager/tests/test_ddc_parsers.py test_identity.py test_mechanism_resolution.py test_screens_blind_power.py test_screens_gpio.py test_screens_io.py test_touch.py test_touch_calibration.py test_touch_panel.py test_touch_setup.py` from the repository root.
+- `test_screens_brightness.py`; web UI: `node --test webui/tests/brightness-core.test.mjs`.

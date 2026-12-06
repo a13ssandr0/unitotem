@@ -161,3 +161,5 @@ Build and dev:
 - UI tests check visibility by computed `display` or `aria-expanded`, not DOM presence: a hidden `v-badge` keeps its text in the DOM and a `v-menu` content stays after its first opening.
 - After changing an API function: `.venv/bin/python tools/gen-api-types.py` regenerates `webui/src/api.d.ts`.
 - Browser tools against a running node: see [testing.md](testing.md).
+
+- Monitor control card, per screen: a brightness slider with icon and percentage (`src/brightness-core.js`). Disabled with a short caption when the output has no control, the user lacks `power`, or the screen is off ("Applied when the screen is on"). While dragging, values go out at most every 200 ms; the final value is sent on release; the thumb holds until the `brightness` update arrives or 3 s pass.

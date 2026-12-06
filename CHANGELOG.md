@@ -6,6 +6,7 @@
 
 #### System
 - Web UI: the app bar shows the progress bar down to 600 px; only below that a ring, next to the toolbar icons.
+- Screens: monitor brightness per output (DDC/CI VCP 10 or `/sys/class/backlight`), percent slider in Monitor control, coalesced writes, wanted value stored, backed up and re-applied after wake and start.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.
