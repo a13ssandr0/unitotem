@@ -28,6 +28,7 @@
 - Web UI: login and setup cards fit 320 px phones; scheduler playlist tab and toolbar, Add URL dialog, remote address row and network list chips fixed on phones; settings cards have equal gutters; touch targets at least 40 px and text at least 12 px on touch screens; touch reorder of playlist rows works (handle always shown, `force-fallback`).
 - Tools: `gen-api-types.py` runs without root files; `ui-reorder.py` honours credentials.
 - Viewer (native): H.264 zero copy on the Pi 4 (ES context, external-texture patch 0003: no red picture, full-range streams correct): 1080p30 from 0.79 to 0.29 cores; zero copy only with an ES context.
+- Viewer (native): one web profile shared by all windows (a second output no longer crashes the manager); every window goes to its own output; startup no longer hangs with two outputs.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.
