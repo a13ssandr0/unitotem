@@ -165,3 +165,6 @@ Template language:
 - `cd webui && npm test` (`webui/tests/ticker-core.test.mjs`; `webui/tests/viewer-core.test.mjs` for the window list of `ViewerCore.js`).
 - `.venv/bin/python tools/ui-ticker.py [--shots DIR]`: headless Chrome against `tools/ticker/testpage.html` (needs `google-chrome`, `websockets`).
 - `python3 tools/ticker/feedserver.py [port]`: dated, large, hostile and slow feeds for manual trials.
+
+## Keyboard button in the bar
+- When the keyboard button's position would fall on the bar (`dockSide`, `keyboard-dock.js`), the button becomes a slot at the bar's start (positions containing `left`) or end (others). Lanes and clock shrink by the slot width; the bar keeps its background and height. Page contract: `utTicker.setSlot(side)` and the `ut-ticker-layout` window event. With the bar off or the button elsewhere the button floats.

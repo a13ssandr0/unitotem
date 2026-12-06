@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): the keyboard button becomes a 56 px slot of the ticker bar when it would overlap it; the keyboard hides after 60 s without input; a failed web page load retries with 1-30 s backoff and at once when NetworkManager reports the network back.
 - Viewer (native): entry point wired to the manager (stage, panes, protocol, PDF and upload paths, Wi-Fi on Welcome, first-frame gate for the boot splash, null background keeps the automatic colour); on-screen keyboard drawn natively; Pi 5 through the manager protocol: image 0.00 cores, 720p30 software video 0.27.
 - Viewer (native): stage, panes, split layout, screensaver shield, touch-setup veil and QtWebEngine web view (Pi 5: 60 fps single pane, 0.36 cores); idle scenes (boot, Welcome, No Assets, Identify) and vector text (SSIM 0.988-0.999); ImageView/VideoView/AudioView (image SSIM >= 0.9993 on a Pi 4); PDF view with an on-disk WebP page cache and in-process Poppler; ticker and clock port of `ticker-core.js` (SSIM 0.983-0.990, Pi 5 60 fps at 0.03-0.1 cores).
