@@ -5,7 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
-- Web UI: the progress ring of the app bar (windows narrower than 1280 px) sits next to the toolbar icons instead of floating in the middle of the bar.
+- Web UI: the app bar shows the progress bar down to 600 px; only below that a ring, next to the toolbar icons.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.
