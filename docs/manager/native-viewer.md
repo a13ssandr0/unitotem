@@ -233,3 +233,10 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 - Not comparable: Welcome with Wi-Fi (no hotspot in a VM), the open keyboard panel (no touch device), animated video (no phase match across VMs), the native boot idle kind (the separate splash process draws it).
 - `ReloadPage` -> `WindowState.reload_page` -> `StageController.reloadPane(pane)` -> signal `paneReload(pane)` -> `Pane.qml` calls `reload()` of the front web view (idle scenes, images, video and PDF are left alone). Pi 5: a click made the page's server see a new request within 4 s and the page's own timer restarted.
 
+### Fixes from the VM comparison (2026-12-06)
+- Identify: `Stage.qml` now instantiates `Identify.qml` (Noto Sans Bold through `TextMetrics.registerFont`); it drew plain Qt Text, so DejaVu Sans Bold. SSIM against CEF 0.9646 to 0.998.
+- Keyboard toggle: hidden while every pane shows an idle page or the boot logo (`panesInert` in `Stage.qml`, bound to `Keyboard.inert`), as `data-inert` in `boot-screen.html`.
+- PDF cover: the page canvas is floor(page x larger scale) px and the paper is centred at the fractional offset (A4 in 1920x1080: y = -817.5); contain and fill are unchanged.
+- Web fonts: QtWebEngine's Standard font is the family of the Serif style hint (`QFont::defaultFamily()`), CEF falls back to sans. A page whose font families are all missing (for example `font: 20px Arial`) renders serif natively and sans in CEF; generic `sans-serif` and `serif` behave the same. QML `WebEngineSettings` has no font-family properties. Form controls (default family Arial, absent from the image) are set to `sans-serif` by a user script in a cascade layer (`unitotem-controls`) that every page rule overrides. The complete fix is a line in the qtwebengine patch series: the Standard default from the SansSerif style hint in `WebEngineSettings::initDefaults`.
+- Packaging (amd64): the native viewer (web, image, PDF, video, keyboard) runs with only `PYTHONPATH=/usr/lib/unitotem-qt/python`; `LD_LIBRARY_PATH`, `QML_IMPORT_PATH`, `QML2_IMPORT_PATH`, `QT_PLUGIN_PATH` and `QTWEBENGINEPROCESS_PATH` are not needed.
+
