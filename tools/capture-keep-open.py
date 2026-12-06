@@ -4,7 +4,7 @@
 The device under test only sees a display while the card is open (closing it drops the hotplug), so one ffmpeg process
 holds it for good and writes MJPEG segments; segments older than --keep minutes are removed (by exact path).
 
-    tools/capture-keep-open.py run [--device /dev/video0] [--size 1920x1080] [--fps 10] [--keep 20] [--dir DIR]
+    tools/capture-keep-open.py run [--device /dev/v4l/by-id/usb-MACROSILICON_USB3._0_capture-video-index0] [--size 1920x1080] [--fps 10] [--keep 20] [--dir DIR]
     tools/capture-keep-open.py frames SECONDS OUTDIR [--fps N]    # the last SECONDS as PNG frames named by wall-clock time
     tools/capture-keep-open.py snap FILE.png                      # the newest frame
 
@@ -37,7 +37,23 @@ def segments(directory):
     return sorted(out)
 
 
+CARD = "/dev/v4l/by-id/usb-MACROSILICON_USB3._0_capture-video-index0"     # stable name: /dev/videoN changes with the enumeration
+
+
+def device_name(path):
+    """The V4L2 name of a device node (resolved through links), or '' when unknown."""
+    node = os.path.basename(os.path.realpath(path))
+    try:
+        with open(f"/sys/class/video4linux/{node}/name") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def run(a):
+    name = device_name(a.device)
+    if "capture" not in name.lower():           # never hold a camera open: refuse anything that is not a capture card
+        sys.exit(f"{a.device} is {name or 'not a video device'!r}, not a capture card: refusing to record it")
     os.makedirs(a.dir, exist_ok=True)
     cmd = ["ffmpeg", "-nostdin", "-loglevel", "warning", "-f", "v4l2", "-video_size", a.size, "-framerate", "30",
            "-i", a.device, "-an", "-vf", f"fps={a.fps}", "-c:v", "mjpeg", "-q:v", "4",
@@ -80,7 +96,7 @@ def main():
     p.add_argument("--dir", default=DEFAULT_DIR)
     sp = p.add_subparsers(dest="cmd", required=True)
     r = sp.add_parser("run")
-    r.add_argument("--device", default="/dev/video0")
+    r.add_argument("--device", default=CARD)
     r.add_argument("--size", default="1920x1080")
     r.add_argument("--fps", type=int, default=10)
     r.add_argument("--keep", type=int, default=20)
