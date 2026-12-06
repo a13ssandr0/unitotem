@@ -19,6 +19,7 @@ Paths: relative to `unitotem-manager/`
 | `tools/ui-panes.py` | `boot-screen.html` logic (panes, zoom, refresh, screensaver); local, no node |
 | `tools/ui-notifications.py` | Notification centre: badge, menu, dismiss, clear all, live push, admin-only items |
 | `tools/ui-playlists.py` | Scheduler: create, add, copy, rename playlists; removes what it created |
+| `tools/ui-mobile.py` | Terminal and Screen windows on phone and desktop emulation: area, no focus at open, keyboard shrink, extra keys; DevTools port 9349 |
 | `tools/ui-files-dnd.py` | Scheduler: OS file drop, mouse and touch drag from Files into the playlist at a position, reorder (native drag needs `button='left'` on every event while pressed, or Chrome never starts it) |
 | `tools/ui-ticker-enable.py` | Ticker card Enabled switch: click, push from a second client, back off |
 | `tools/ui-reorder.py` | Scheduler drag and drop with a real mouse (CDP drag interception) |
@@ -79,6 +80,7 @@ Paths: relative to `unitotem-manager/`
 - Plugin modules load under two names, `unitotem_node.*` (via `manager/plugins`) and `plugins.unitotem_node.*` (via `manager/`): two module objects. Patch the name the code under test uses.
 - Test modules import each other (`test_remote_filecache` from `test_remote_transfer`; `test_viewer_lockdown` from `test_layout_controller`). Keep shared helpers in the source module.
 - Never run two UI tools at once: fixed ports, garbage results.
+- A headless page has no focus: use `Emulation.setFocusEmulationEnabled` when a check depends on focus events. DevTools port of `ui-mobile.py`: 9349.
 - `ui-terminal.py` runs its checks in `env -i ... bash --norc --noprofile` (exec): the administrator's PS1 or PROMPT_COMMAND can rewrite the window title and break the title and minimise checks.
 - `ui-touch-setup.py` reaches the board as root through `sshpass -e`; the board password is `UI_SSH_PASSWORD` (default `unitotem`), never on the command line.
 - Tests that import `utils.backup` or `utils.remote.bundle` need a writable `/var/lib/unitotem` (the upload manager builds there): on a dev host they skip (`pytest.skip` on `OSError`) and run in autopkgtest as root. `tools/gen-api-types.py` patches `Path.mkdir` and `shutil.disk_usage` only during its import of the API and restores both.
