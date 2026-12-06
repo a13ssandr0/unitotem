@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Web UI: the progress ring of the app bar (windows narrower than 1280 px) sits next to the toolbar icons instead of floating in the middle of the bar.
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): the keyboard button becomes a 56 px slot of the ticker bar when it would overlap it; the keyboard hides after 60 s without input; a failed web page load retries with 1-30 s backoff and at once when NetworkManager reports the network back.
 - Viewer (native): entry point wired to the manager (stage, panes, protocol, PDF and upload paths, Wi-Fi on Welcome, first-frame gate for the boot splash, null background keeps the automatic colour); on-screen keyboard drawn natively; Pi 5 through the manager protocol: image 0.00 cores, 720p30 software video 0.27.
