@@ -12,6 +12,7 @@
 - Qt build: `unitotem-qt6` and `python3-unitotem-pyside6` 6.12.1-1~unitotem3 with the Qt Multimedia zero-copy patches (amd64 and arm64).
 - Web UI: Enabled switch on the window's ticker card (applies at once); files dropped from the desktop upload like the Upload button; drag a file or a selection from Files into the playlist at the drop position (mouse and touch).
 - API: `Scheduler/add_file_assets` takes `position`; `AssetsManager.insert` keeps the current asset. Tools: `ui-files-dnd.py`, `ui-ticker-enable.py`.
+- Viewer (native): Pi 5 scene (web page, 9:16 image pane, one-lane ticker with clock and keyboard slot) installed and kept through a reboot, 0.08 cores; docs: 9:16 pane ratio beside a ticker bar.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

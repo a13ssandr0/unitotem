@@ -215,3 +215,10 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 
 ### Packages (2026-12-06)
 - Qt Multimedia carries `patches/qtmultimedia` (DRM_PRIME zero copy). `unitotem-qt6` 6.12.1-1~unitotem3: amd64 84.3 MB deb, 313 MB installed with PySide6; arm64 74.5 MB deb, about 302 MB installed. amd64 imports QtQuick, QtMultimedia and QtWebEngineQuick and creates a `QMediaPlayer` in a clean trixie container.
+
+### Pi 5 scene, 9:16 pane beside a ticker bar (2026-12-06)
+- A Pi 5 at 1080p showed a web page (left), a 9:16 image pane (right) and a one-lane ticker bar with clock and keyboard slot, through the manager API with the native backend, and kept it through a reboot. The bar is 62 px (font 3 % = 32 px, 1 row, reserve mode), so the content is 1920x1018; a 9:16 pane needs the split ratio (1920 - 1018*9/16) / 1920 = 0.70175781; the image then fills 573x1018 px (within 1 px of 9:16, contain, no letterbox band, nothing cropped). Steady CPU 0.08 cores of 4 (15 s, ticker crawling, one page, one image).
+- `Ticker/set_settings` replaces all settings (it is not a merge): send the full object.
+- The own Qt tree must be first on `sys.path` (`use_own_qt()`, or `PYTHONPATH=/usr/lib/unitotem-qt/python` in a unit drop-in).
+- The image's dpkg state has `libshiboken6-py3-6.8` with `libclang1-19` unmet, so `apt install` of new packages refuses: use `apt-get download` and `dpkg -i`. Do not install the plymouth theme deb on an A/B Pi: its trigger runs `update-initramfs`, which fails on the read-only `/boot/firmware` and regenerates `/boot/initrd.img` in the slot root.
+

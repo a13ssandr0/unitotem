@@ -168,3 +168,4 @@ Template language:
 
 ## Keyboard button in the bar
 - When the keyboard button's position would fall on the bar (`dockSide`, `keyboard-dock.js`), the button becomes a slot at the bar's start (positions containing `left`) or end (others). Lanes and clock shrink by the slot width; the bar keeps its background and height. Page contract: `utTicker.setSlot(side)` and the `ut-ticker-layout` window event. With the bar off or the button elsewhere the button floats.
+- `Ticker/set_settings` replaces the whole settings object: a partial call resets the omitted fields to their defaults (the bar is off unless `enabled` is sent).
