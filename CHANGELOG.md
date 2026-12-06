@@ -19,6 +19,7 @@
 - Viewer: native against CEF comparison on identical VMs (static scenes at or above 0.998, Welcome 0.995 phase-matched, ticker 0.94-0.996, PDF text 0.945-0.988); docs: comparison results and VM test notes.
 - Web UI: the scheduler Reload button reloads the web page on screen (`Scheduler/reload_pages`, viewer command `ReloadPage`) and restarts the asset's duration; it no longer re-requests data and is disabled without a web page.
 - Tools: `capture-keep-open.py` opens the capture card by its `/dev/v4l/by-id` name and refuses a device whose V4L2 name is not a capture card (a webcam had taken `/dev/video0`).
+- Web UI: the playing row of the scheduler marks itself with inset bars instead of 4 px borders, so its content no longer sits 4 px further in than the other rows.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.
