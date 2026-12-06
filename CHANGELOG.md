@@ -22,6 +22,7 @@
 - Web UI: the playing row of the scheduler marks itself with inset bars instead of 4 px borders, so its content no longer sits 4 px further in than the other rows.
 - Viewer (native): Identify label in Noto Sans Bold; keyboard button hidden on idle and boot pages; PDF cover centred at the fractional offset; form controls of web pages in the sans font.
 - Viewer (native): text below 24 px drawn as hinted glyphs at a whole pixel size (FreeType v35), stems on the pixel grid, origin and glyph positions independent of the layout; zero-copy video limited to the VC4 (solid red on a V3D Pi 4); `perf.py` frame counter for measurements.
+- Viewer (native): an asset replaces the one on screen only when its first frame is drawn (all kinds; web pages by paint timing): no black or white flash between pages or after images; a same-address Show reloads; a web Show before the profile exists waits instead of crashing. Test `test_native_swap.py`.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

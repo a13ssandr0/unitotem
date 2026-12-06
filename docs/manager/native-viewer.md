@@ -248,3 +248,9 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 - The Pi 3's monitor was verified natively 1280x800 (1 px patterns sharp at 1280x800, blurred at 1280x768).
 - `native/perf.py`: frame counter on `frameSwapped`, writes `<unix time> <id> <fps>` every 5 s to the file named by `UNITOTEM_NATIVE_PERF`; for measurements only, product code does not call it (wire it with a `sitecustomize.py` that calls `perf.install_import_hook()`).
 
+### Asset swap without blank frames (2026-12-06)
+- Every asset (web, image, PDF, video, audio, idle, boot) loads into the back slot of its pane, drawn under the pane backdrop (visible to the scene graph, hidden from the eye), and replaces the asset on show when its view reports `loaded` or `failed`, or after 10 s. A web item hidden by `opacity: 0` or `visible: false` shows black or a stale texture after the reveal and a static page never repairs it.
+- `WebView.loaded` means first paint on screen: the document's paint timing entry (polled every 16 ms in the application world), then 2 window frames or 100 ms; at most 1.5 s after the load for pages that paint nothing. The covered item emits no `frameSwapped` of its own when the scene is static, hence the 100 ms fallback. A failed load and the 10 s limit reveal the error page. A same-address Show loads in a fresh view while the old content stays.
+- A web Show that arrives before the stage has a web profile waits for it.
+- Measured on an amd64 PC with a 19 ms capture (production calendar page): image to page, native before: 80 ms black then 830 ms white; web to page: 1.25 s black; after: old content then the page, 0 blank frames in 8 transitions; the old CEF viewer showed 140 ms black and 200 ms white. The offscreen software backend reproduces blank frames for image replacement but not for web views (GPU only). Test `test_native_swap.py` records every presented frame.
+
