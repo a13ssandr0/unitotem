@@ -237,6 +237,22 @@ chk "own Qt has the Wayland client platform, the EGL integration, Quick Controls
 chk "own Qt carries no build tools, no GTK or tslib plugin and no Wayland compositor API" bash -c "! test -e '$QT/libexec/moc' && ! test -e '$QT/libexec/gn' && ! test -e '$QT/plugins/platformthemes/libqgtk3.so' && ! test -e '$QT/plugins/generic/libqtslibplugin.so' && ! test -e '$QT/plugins/wayland-graphics-integration-server' && ! ls '$QT'/lib/libQt6WaylandCompositor.so* >/dev/null 2>&1"
 chk "own Qt is not in the global library path and does not replace Debian's PySide6 (the CEF viewer imports it)" bash -c "! grep -rqs unitotem-qt '$R/etc/ld.so.conf.d' '$R/etc/ld.so.conf' && ls '$R'/usr/lib/python3/dist-packages/PySide6/QtCore*.so >/dev/null 2>&1 && ! test -e '$R/usr/lib/python3/dist-packages/PySide6/Qt/lib/libQt6WebEngineCore.so.6'"
 chk "own Qt ships its licence files (copyright, Chromium notices, SBOM)" bash -c "D='$R/usr/share/doc/unitotem-qt6'; test -s \"\$D/copyright\" && test -s \"\$D/chromium-third-party.txt.gz\" && test -s \"\$D/LICENSE.Chromium\" && test -s \"\$D/sbom/qtwebengine-6.140.0.spdx.gz\" && test -s '$R/usr/share/doc/python3-unitotem-pyside6/copyright'"
+# Native viewer: PDF stack, keyboard data, importability and the backend setting
+VW="$R/usr/share/unitotem-manager/plugins/unitotem_viewer"
+for p in python3-gi python3-gi-cairo python3-cairo gir1.2-poppler-0.18 gir1.2-freedesktop libpoppler-glib8t64; do chk "package $p installed (PDF pages of the native viewer)" installed "$p"; done
+chk "the viewer package depends on the PDF stack (PyGObject, cairo, Poppler typelib and library)" bash -c "d=\$(awk '/^Package: unitotem-viewer\$/{f=1} f&&/^Depends:/{print; exit}' '$R/var/lib/dpkg/status'); for p in python3-gi python3-gi-cairo python3-cairo gir1.2-poppler-0.18 gir1.2-freedesktop libpoppler-glib8t64; do case \"\$d\" in *\"\$p\"*) ;; *) exit 1;; esac; done"
+chk "the Poppler 0.18 typelib is present" bash -c "ls '$R'/usr/lib/*/girepository-1.0/Poppler-0.18.typelib"
+chk "the native viewer's keyboard layouts are shipped (index.json, symbols.json, layouts/, NOTICE)" bash -c "test -s '$VW/keyboard/index.json' && test -s '$VW/keyboard/symbols.json' && test -s '$VW/keyboard/NOTICE' && [ \$(ls '$VW/keyboard/layouts' | wc -l) -ge 50 ]"
+chk "the native viewer package and its qml components are shipped" bash -c "test -s '$VW/native/app.py' && test -s '$VW/native/qml/Stage.qml' && test -s '$VW/native/qml/PdfView.qml'"
+chk "viewer_backend is a node setting (cef or native) read by the viewer plugin" bash -c "grep -Eq \"viewer_backend: Literal\['cef', 'native'\] = '(cef|native)'\" '$R/usr/share/unitotem-manager/utils/models/viewer.py' && grep -q 'def selected_backend' '$VW/__init__.py'"
+chk "own Qt multimedia plugin and the Quick Multimedia module are present" bash -c "test -s '$QT/plugins/multimedia/libffmpegmediaplugin.so' && test -s '$QT/qml/QtMultimedia/qmldir'"
+case "$(uname -m):$ARCH" in x86_64:amd64|aarch64:arm64) HOST_RUNS=1 ;; *) HOST_RUNS=0 ;; esac
+if [ "$HOST_RUNS" = 1 ] && [ "$(id -u)" = 0 ] && [ -x "$R/usr/bin/python3" ]; then
+    chk "Poppler imports through PyGObject with cairo (gi.require_version('Poppler','0.18'))" chroot "$R" python3 -I -c "import gi; gi.require_version('Poppler','0.18'); gi.require_version('Gio','2.0'); from gi.repository import Poppler, Gio; import cairo"
+    chk "the own PySide6 imports QtQuick, QtMultimedia and QtWebEngineQuick (PYTHONPATH of the own tree, Qt 6.12)" chroot "$R" env PYTHONPATH=/usr/lib/unitotem-qt/python QT_QPA_PLATFORM=offscreen python3 -c "import PySide6; assert PySide6.__file__.startswith('/usr/lib/unitotem-qt/'); from PySide6 import QtCore, QtQuick, QtMultimedia, QtWebEngineQuick; assert QtCore.__version__.startswith('6.12')"
+else
+    chk "the own PySide6 modules QtQuick, QtMultimedia, QtWebEngineQuick and QtQml are present (not run: foreign architecture or not root)" bash -c "for m in QtQuick QtMultimedia QtWebEngineQuick QtQml; do ls '$QT'/python/PySide6/\$m.abi3.so >/dev/null || exit 1; done"
+fi
 chk "the manager unit is Type=notify (the viewer sends READY after its first frame)" bash -c "grep -q '^Type=notify' '$R/usr/lib/systemd/system/unitotem-manager.service'"
 
 echo "== Screen must never go black by itself"

@@ -278,6 +278,12 @@ Exit codes: `build-unitotem.sh` 1 if Docker is unavailable or any arch fails. St
 - Native arm64 ssh and rsync go through `deploy/script/lib.sh` (`OTA_AUTH` defaults to `key` here: BatchMode, publickey). The host key is checked as lib.sh's `SSH_OPTS` do: a reflashed Pi with a new host key fails the native path (warning, then Docker + qemu-aarch64) until its old entry is removed from `known_hosts`. A failed rsync fails the native path with a message.
 - `docker-compose.yml` (apt-cacher-ng) is not used by the build; stage 1 uses the `/aptcache` mount.
 
+## Native viewer in the image
+- Stage 1 installs the native viewer's PDF stack as a required set (`python3-gi-cairo`, `python3-cairo`, `gir1.2-poppler-0.18`, `gir1.2-freedesktop`, `libpoppler-glib8t64`; `python3-gi` is in the base set) and `unitotem-viewer` depends on it. Adds 8 packages, about 7.4 MiB installed and 3.1 MB download on both architectures (apt simulation against the locks); the first build after adding it renews both locks.
+- `unitotem-viewer` ships the keyboard layouts under `unitotem_viewer/keyboard/` (`debian/rules` copies `webui/src/keyboard`).
+- `verify-image.sh` checks the PDF stack, the Poppler typelib, the keyboard data, the native viewer files, the backend setting, the own Qt multimedia plugin and, when the build host runs the target architecture as root, the Poppler and own-PySide6 imports in the image.
+- The own PySide6 (`/usr/lib/unitotem-qt/python`) is put first on `sys.path` by `unitotem_viewer.use_own_qt()` at plugin import, for the native backend only; its libraries are found by RUNPATH. Debian's PySide6 has no QtWebEngineQuick.
+
 ## Image size
 
 Installed size removed by the stage-1 reductions, from an `apt-get -s` replay of the stage-1 install order on Debian trixie (simulation). Measured on the built images (2026.11.51 -> 2026.11.52): The Raspberry Pi archive packages are not in the replay. "Deb" is the sum of the .deb sizes, an estimate of the compressed size.

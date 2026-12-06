@@ -379,6 +379,9 @@ apt_install \
     python3-apt \
     openssl mediainfo rfkill alsa-utils cron libxcb-icccm4 libxcb-shape0
 
+# PDF pages of the native viewer: Poppler through PyGObject, drawn on a cairo surface (python3-gi is in the base set above).
+apt_install python3-gi-cairo python3-cairo gir1.2-poppler-0.18 gir1.2-freedesktop libpoppler-glib8t64
+
 # The packages come from the manager's own build (its tools/build-debs.sh), one directory per architecture:
 #   build/extra-debs/<arch>/  unitotem (metapackage), unitotem-manager, unitotem-node, unitotem-viewer, plymouth-theme-unitotem (all arch-all,
 #   identical on both architectures), python3-cefpython3, unitotem-qt6 and python3-unitotem-pyside6 (binary: amd64 or arm64), and the two libraries Debian does not ship
