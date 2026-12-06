@@ -221,4 +221,5 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 - `Ticker/set_settings` replaces all settings (it is not a merge): send the full object.
 - The own Qt tree must be first on `sys.path` (`use_own_qt()`, or `PYTHONPATH=/usr/lib/unitotem-qt/python` in a unit drop-in).
 - The image's dpkg state has `libshiboken6-py3-6.8` with `libclang1-19` unmet, so `apt install` of new packages refuses: use `apt-get download` and `dpkg -i`. Do not install the plymouth theme deb on an A/B Pi: its trigger runs `update-initramfs`, which fails on the read-only `/boot/firmware` and regenerates `/boot/initrd.img` in the slot root.
+- The toggle glyph is drawn by `qml/KeyboardIcon.qml` (outline and keys as rectangles on whole pixels, same stroke and same space to the keys on all four sides), not by the font character: the font glyph has thicker vertical strokes and lands on fractional positions.
 
