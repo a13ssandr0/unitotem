@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Docs: identical-VM comparison test bed built and calibrated (static scenes bit-exact, Welcome animation phase-matched).
 - Tools: `tools/vm-compare` (SSIM screenshot comparison, noise calibration, tests); docs: telemetry design note, PDF page cache sizes.
 - Docs: Qt 6.12.1 and QtWebEngine 6.140 (Chromium 140) tested from the PySide6 wheels on a Pi 3, Pi 4 and Pi 5; Pi 3 video works with an ES 2.0 context; decisions of 2026-12-06.
 - Docs: Pi 3 video cause (no `texture_rg` on VC4) and tests with Qt and mpv; QtWebEngine and Chromium versions; yt-dlp assessment; PDF page cache design (native viewer).
