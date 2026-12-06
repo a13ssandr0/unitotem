@@ -5,6 +5,9 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Viewer (native): stage, panes, split layout, screensaver shield, touch-setup veil and QtWebEngine web view (Pi 5: 60 fps single pane, 0.36 cores); idle scenes (boot, Welcome, No Assets, Identify) and vector text (SSIM 0.988-0.999); ImageView/VideoView/AudioView (image SSIM >= 0.9993 on a Pi 4); PDF view with an on-disk WebP page cache and in-process Poppler; ticker and clock port of `ticker-core.js` (SSIM 0.983-0.990, Pi 5 60 fps at 0.03-0.1 cores).
+- Qt build: zero-copy DRM_PRIME video patches for Qt Multimedia (`tools/qt-build/patches`, applied by `build-qt.sh`): Pi 3 H.264 1080p30 at about 0.25 cores instead of 1.0.
+- Viewer (native): fix of the `VectorText` item size (bounds were scaled by the pixel size instead of size/256, items 16x too tall).
 - Image: own Qt 6.12 packages (trimmed, 314 MB amd64 / 302 MB arm64 installed) in the stage-1 set, `verify-image.sh` checks, licence notices (SBOMs, Chromium credits); `unitotem-viewer` depends on them.
 - Tools: `tools/vm-compare/scenes` (QML No Assets scene, offscreen renderer, vector-text experiment); docs: text fidelity of Qt against the CEF page (SSIM 0.9945 with vector text).
 - Docs: identical-VM comparison test bed built and calibrated (static scenes bit-exact, Welcome animation phase-matched).

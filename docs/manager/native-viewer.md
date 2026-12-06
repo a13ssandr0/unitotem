@@ -97,7 +97,7 @@ Method: `QMediaPlayer` + `VideoOutput` fullscreen on labwc (Wayland), 12 s, fram
 - Terms and law: YouTube's terms forbid automated access, downloading and circumvention and name the embedded player as the allowed way (https://www.youtube.com/t/terms); the 2020 DMCA takedown of youtube-dl was reversed by GitHub, no merits ruling (https://www.eff.org/deeplinks/2020/11/github-reinstates-youtube-dl-after-riaas-abuse-dmca); Hamburg courts held a host liable for hosting youtube-dl (2023, appeal dismissed, German law, distribution not use; https://torrentfreak.com/court-rejects-appeal-of-youtube-dl-hosting-provider-uberspace-241127-1/). No EU case on use or on yt-dlp distribution found (not exhaustive). Needs a lawyer: showing third-party video on a public screen (communication to the public, collecting societies), embed versus extraction, liability of shipping an off-by-default tool.
 - Recommendation for the product: ship embeds (iframe in the web-page component), direct file URLs, HLS and RTSP; do not ship yt-dlp, a JavaScript runtime or the solver in the image; if offered at all, an operator-installed add-on in DATA, off by default, not advertised for YouTube, limited to sites that allow downloading. Settings warning: "Extracting streams may violate the site's terms and copyright law; use only content you own or are licensed to show."
 
-## PDF page cache (design, not built)
+## PDF page cache (design)
 - Pages are rendered once at the output resolution (and fit mode) and kept as images; the viewer shows an image, never the PDF engine. Key: file content hash, page, output width and height, rotation, fit, background colour.
 - The next pages of the playlist are rendered ahead in a worker (`pdftoppm`-class renderer: 0.7-1.2 s per page on a Pi 5 and Pi 4, 3 s on a Pi 3, a photographic page 2.5-4.6 s), so the displayed page never waits.
 - A change of output resolution, rotation or fit invalidates the set: the new renders are created first, the old ones are deleted only after the new ones exist (the old pages stay on screen meanwhile).
@@ -152,3 +152,46 @@ Test setup: the official aarch64 wheels `PySide6_Essentials`, `PySide6_Addons` a
 - `verify-image.sh` has eight own-Qt checks (viewer `Depends`, installed `Depends`, ELF architecture, `QtWebEngineProcess` and its resources, Wayland and EGL plugins, trimmed items absent, loader path untouched, licence files); run against a fake root from the extracted debs: 8 pass, wrong architecture fails.
 - Licences: Qt LGPL-3.0 with GPL options; `QtWebEngineProcess` and the Wayland client graphics plugins are GPL-3.0-only (the product is GPL-3+); the debs carry DEP-5 copyright, 392 shipped Chromium components with licence texts, the Qt GPL exception and the SBOMs. Only Qt Multimedia links the system FFmpeg; WebEngine bundles Chromium's FFmpeg (proprietary codecs).
 - Dry run: `pkglock.py check` exits 20 (security updates: 10 on amd64, 25 on arm64), so the next build renews both locks, which then include the Qt debs and the two libraries; commit the locks after the build. Functional test of the trimmed amd64 packages in a clean `debian:trixie` container (offscreen): imports, a WebEngine page, the DevTools port answers (`/json/version` QtWebEngine 6.140.0, Chrome 140). Not tested: arm64 on a board with the trimmed packages, GPU rendering, a non-en-US system locale.
+
+## Native components (`native/`, 2026-12-06)
+Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unless stated. Tests: `manager/tests/test_native_*.py` (run under the image-like font set, only DejaVu plus the app font).
+
+### Stage, panes, layout, web view (`layout.py`, `panes.py`, `stage.py`, `webengine.py`, `qml/{Stage,Pane,WebView,TouchSetup}.qml`, `qml/Geometry.js`)
+- Layout rules ported from `boot-screen.html`: at most 8 panes, depth 4, ratios 0.1-0.9, area at least 5 %, plain margin colour. Both edges of every box are snapped to pixels (no gap, no overlap); `Geometry.js` equals `layout.py` (tested on 400 random cases).
+- A pane list model keeps each pane's item alive through splits, closes and splitter drags. A `Show` for a pane that does not exist yet waits (latest only); waiting shows for panes the layout did not create are dropped.
+- Web pages are `WebEngineView` items sharing one persistent profile. A page loads out of sight and replaces the old view when loaded, failed or after 10 s; a showing page stays visible while the next one navigates. Dialogs, popups, downloads, fullscreen and permission prompts are refused. Zoom is the browser zoom factor (0.25-5); without pinch a script sets `touch-action: pan-x pan-y`.
+- `webengine.prepare_environment()` sets `QTWEBENGINE_CHROMIUM_FLAGS` and `QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9223`; GPU flags exist for `pi`, `pi3` and `software` only.
+- Screensaver: home page below, playlist above, a shield swallows the first touch (400 ms after the last event, 1.5 s at most).
+- Qt 6.12: `WebEngineProfilePrototype.instance()` is a function (the profile is created in `Component.onCompleted`); `WebEngineScript` is not creatable in QML (use `userScripts.collection`).
+- Pi 5, 1080p, animated page: 1 pane 60 fps / 0.36 cores; 2 panes 49 fps / 0.66; 4 panes 37 fps / 0.97.
+
+### Idle scenes and vector text (`textitem.py`, `qml/IdleView.qml`, `qml/idle/`, `qml/Identify.qml`)
+- `VectorText` draws text as outlines built at 256 px (no hinting), so fractional CSS sizes are exact. Baseline as Blink: ascent and descent rounded half-up, half-leading floored, baseline rounded (`lineTop` + `lineHeight`). `shadowBlur` paints one blurred copy (the CSS glow); only `opacity` animates.
+- On the own Qt build a variable font registered from a file exposes only its Regular instance: bold needs `setVariableAxis('wght', 700)`.
+- The Welcome page's `span` rule also hits the IP value, which fades and blurs at 2 s; reproduced. `FxBlur.blurPerPx` 0.15 (mid-fade region SSIM 0.973 against 0.948 for 0.0625). Blur needs the OpenGL scene graph; the software backend shows the unblurred content.
+- CEF draws the boot ring wedge with border-clip artefacts; the native view draws the clean wedge.
+- SSIM: No Assets 0.9989; Welcome 0.995-0.996; boot 0.988 (software), 0.995-0.996 on a Pi 4 (GL); Identify 0.9957 (long name 0.9795). Pi 4 GL: Welcome 60 fps, 0.12 cores (0.17 with Wi-Fi); boot 60 fps, 0.11; No Assets 0.03.
+- Bug found and fixed: item bounds were scaled by the pixel size instead of size/256 (items 16x too tall; a 1e9 pixel size made an 811520 px item and exhausted the RAM of a 31 GB PC).
+
+### Image, video, audio (`imagecolor.py`, `audio.py`, `qml/{Image,Video,Audio}View.qml`)
+- `ImageView`: picture rectangle pixel-snapped and drawn `Image.Stretch` in a clipped item (`PreserveAspectCrop` rounds the source rectangle: 0.6 px shift); bilinear `smooth` matches Chromium; decoded smaller only when the reduction exceeds 2x or the image is wider than 2048 px. Automatic background: mean of a 16x9 downsample (3 levels off Chromium on red for the test image).
+- SSIM contain / cover / fill: software 0.99992 / 0.99987 / 0.99992; Pi 4 0.99964 / 0.99929 / 0.99941.
+- Audio output is chosen by sink description (`QAudioDevice.description()` equals the PulseAudio description Chromium listed).
+- Pi 4 (H.264 V4L2, desktop GL), cores / fps: 720p30 0.33 / 30; 1080p30 0.79 / 30; 1080p60 0.75 / 60 (scene 19-26 fps, cause unknown); 2160p30 software 3.9 / 21.8; HEVC 1080p30 0.37; VP9 1.42; AV1 1.43. Same as a plain `MediaPlayer`.
+
+### Zero-copy video on the Pi 3 (`tools/qt-build/patches/qtmultimedia/`)
+- `h264_v4l2m2m` of the Raspberry Pi FFmpeg build outputs `DRM_PRIME`; the patches import each frame's dma-buf as one EGLImage sampled as `GL_TEXTURE_EXTERNAL_OES` (VC4 has no single-channel textures). Per frame: DRM_PRIME, linear, one layer, YU12/YV12/NV12/NV21, OpenGL ES RHI, no earlier import failure; otherwise the copy path. `QT_FFMPEG_DISABLE_DRM_ZEROCOPY=1` disables it. External frames have no CPU planes.
+- Pi 3, H.264 1080p30, ES 2.0: 30.6 fps, 0.23-0.33 cores against 0.97-1.03 unpatched (idle scene 0.11). Still frame SSIM 0.99996 (copy fallback 0.9999998).
+- Pi 4/5 HEVC frames are SAND128 with a non-linear modifier and stay on the copy path.
+- `build-qt.sh` applies the series once per source tree (marker files) and rebuilds the stage when the patch set changes.
+
+### PDF (`pdf.py`, `qml/PdfView.qml`)
+- Poppler in process (`gir1.2-poppler-0.18`, `python3-gi-cairo`, `python3-cairo`), pages cached as pane-sized WebP under `<cacheDir>/<content hash>/<set key>/<page>.webp`; written atomically; the old set is deleted after the new shown page is announced; budget per set max(4x PDF size, 2 MiB), shown and next pages kept; `prune(files)` removes the cache of PDFs left the playlist.
+- Render 3-40 ms per page (amd64) against 270-1300 ms for `pdftoppm`; encode dominates. Lossless kept up to 3x the page share of the PDF size, else the smaller of lossless and lossy q92. Encrypted and damaged files report `failed(encrypted|damaged)`.
+- SSIM, contain: slides 0.994, vector text 0.988 (glyph antialiasing), photo 0.995 (R 0.966, B 0.949, cause not found).
+
+### Ticker (`ticker.py`, `qml/Ticker.qml`)
+- `ticker.py` ports `ticker-core.js` (3000 random templates, 0 differences against node). Pages are drawn into tiles of at most 2048 px with 1 px padding; pages sit at `start - speed_px * t` in one stream per lane; `t` is a `FrameAnimation` clock.
+- Chrome renders bold as the real wght 700 instance of `static/NotoSans.ttf` (advances equal to the font data); Qt gets the same through `setVariableAxis('wght', 700)`. Glyph origins are floored to a quarter pixel after a 0.22 bias (as Skia's sub-pixel grid). System Noto Sans static files on a PC replace the variable font: measure with a fontconfig file listing only DejaVu.
+- The clock box is the widest row + 1.4 em + 1 px border; the minimum width never shrinks within one font size (reset on a font change). The page keeps `clockMinW` across a font change.
+- SSIM: plain bar 0.990; two lanes with seconds 0.989; markup and decorations 0.986; 56 px `it-IT` 0.983 (residual: glyph phase 0.1-0.2 px). Pi 5: 60 fps, 0.03-0.1 cores.
