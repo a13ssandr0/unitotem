@@ -15,6 +15,7 @@
 - Viewer (native): Pi 5 scene (web page, 9:16 image pane, one-lane ticker with clock and keyboard slot) installed and kept through a reboot, 0.08 cores; docs: 9:16 pane ratio beside a ticker bar.
 - Web UI: Terminal and Screen windows fit the visible area on phones, follow the soft keyboard, and the Terminal no longer raises the keyboard at open (keyboard button and extra-keys row on touch); Screen no longer stays on Connecting when noVNC loads slowly. Tool: `ui-mobile.py`.
 - Viewer (native): the keyboard toggle icon is drawn with equal stroke and equal margins on every side (`KeyboardIcon.qml`) instead of a font glyph.
+- Tools: `vmcompare-ssim.py` keeps pixels as uint8 and computes the SSIM in bands of 96 rows (80 MB peak on a 1080p pair), same results.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

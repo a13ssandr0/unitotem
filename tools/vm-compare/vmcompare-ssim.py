@@ -23,28 +23,28 @@ WIN = 7
 K1, K2, L = 0.01, 0.03, 255.0
 
 
+STRIP = 96      # rows per band: the float working set stays a few MB whatever the screenshot size
+
+
 def load_rgb(path):
+    """The pixels as they are: uint8, H x W x 3."""
     with Image.open(path) as im:
-        return np.asarray(im.convert("RGB"), dtype=np.float64)
+        return np.asarray(im.convert("RGB"), dtype=np.uint8)
 
 
 def gray(rgb):
-    return rgb @ np.array([0.299, 0.587, 0.114])
+    return np.asarray(rgb, dtype=np.float64) @ np.array([0.299, 0.587, 0.114])
 
 
 def box_mean(a, w):
-    """Mean over every w x w window (valid region) via an integral image."""
+    """Mean over every w x w window (valid region) via an integral image (float64: the sums of squares need it)."""
     c = np.zeros((a.shape[0] + 1, a.shape[1] + 1))
     np.cumsum(np.cumsum(a, axis=0), axis=1, out=c[1:, 1:])
     s = c[w:, w:] - c[:-w, w:] - c[w:, :-w] + c[:-w, :-w]
     return s / (w * w)
 
 
-def ssim(a, b, win=WIN):
-    """Mean SSIM of two 2-D float arrays (sample covariance, as in skimage)."""
-    win = max(1, min(win, a.shape[0], a.shape[1]))
-    if win % 2 == 0:
-        win -= 1
+def _ssim_map(a, b, win):
     n = win * win
     cov_norm = n / (n - 1) if n > 1 else 1.0
     ux, uy = box_mean(a, win), box_mean(b, win)
@@ -52,13 +52,34 @@ def ssim(a, b, win=WIN):
     vy = cov_norm * (box_mean(b * b, win) - uy * uy)
     vxy = cov_norm * (box_mean(a * b, win) - ux * uy)
     c1, c2 = (K1 * L) ** 2, (K2 * L) ** 2
-    s = ((2 * ux * uy + c1) * (2 * vxy + c2)) / ((ux * ux + uy * uy + c1) * (vx + vy + c2))
-    return float(s.mean())
+    return ((2 * ux * uy + c1) * (2 * vxy + c2)) / ((ux * ux + uy * uy + c1) * (vx + vy + c2))
+
+
+def ssim(a, b, win=WIN, luma=False):
+    """Mean SSIM of two 2-D arrays (any dtype; sample covariance, as in skimage), or of the luma of two H x W x 3 arrays
+    with luma=True. Computed in bands of STRIP rows converted to float64 one at a time, so the result equals the whole-image
+    computation but the memory does not grow with the picture."""
+    win = max(1, min(win, a.shape[0], a.shape[1]))
+    if win % 2 == 0:
+        win -= 1
+    rows = a.shape[0] - win + 1          # window positions down the picture
+    total, count = 0.0, 0
+    for y in range(0, rows, STRIP):
+        top, bottom = y, min(y + STRIP, rows) + win - 1
+        pa, pb = a[top:bottom], b[top:bottom]
+        if luma:
+            pa, pb = gray(pa), gray(pb)
+        else:
+            pa, pb = np.asarray(pa, dtype=np.float64), np.asarray(pb, dtype=np.float64)
+        m = _ssim_map(pa, pb, win)
+        total += float(m.sum())
+        count += m.size
+    return total / count
 
 
 def compare(a, b, tolerance=2.0):
-    """Return a metrics dict for two HxWx3 float arrays of equal shape."""
-    d = np.abs(a - b).max(axis=2)
+    """Return a metrics dict for two H x W x 3 uint8 arrays of equal shape."""
+    d = np.abs(a.astype(np.int16) - b).max(axis=2).astype(np.uint8)
     mask = d > tolerance
     ys, xs = np.nonzero(mask)
     bbox = None
@@ -67,7 +88,7 @@ def compare(a, b, tolerance=2.0):
     return {
         "width": int(a.shape[1]),
         "height": int(a.shape[0]),
-        "ssim_gray": ssim(gray(a), gray(b)),
+        "ssim_gray": ssim(a, b, luma=True),
         "ssim_channels": {n: ssim(a[..., i], b[..., i]) for i, n in enumerate("RGB")},
         "tolerance": tolerance,
         "pixels_different_percent": float(mask.mean() * 100.0),
@@ -76,7 +97,7 @@ def compare(a, b, tolerance=2.0):
 
 
 def diff_image(d, amplify):
-    return Image.fromarray(np.clip(d * amplify, 0, 255).astype(np.uint8), "L")
+    return Image.fromarray(np.clip(d.astype(np.float32) * amplify, 0, 255).astype(np.uint8), "L")
 
 
 def main(argv=None):
