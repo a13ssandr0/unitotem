@@ -19,6 +19,8 @@ Paths: relative to `unitotem-manager/`
 | `tools/ui-panes.py` | `boot-screen.html` logic (panes, zoom, refresh, screensaver); local, no node |
 | `tools/ui-notifications.py` | Notification centre: badge, menu, dismiss, clear all, live push, admin-only items |
 | `tools/ui-playlists.py` | Scheduler: create, add, copy, rename playlists; removes what it created |
+| `tools/ui-files-dnd.py` | Scheduler: OS file drop, mouse and touch drag from Files into the playlist at a position, reorder (native drag needs `button='left'` on every event while pressed, or Chrome never starts it) |
+| `tools/ui-ticker-enable.py` | Ticker card Enabled switch: click, push from a second client, back off |
 | `tools/ui-reorder.py` | Scheduler drag and drop with a real mouse (CDP drag interception) |
 | `tools/ui-preview.py` | Asset preview is a floating window; two at once; close |
 | `tools/ui-stale-chunk.py` | A tab left open across an update recovers from a 404 on a page chunk |

@@ -163,3 +163,8 @@ Build and dev:
 - Browser tools against a running node: see [testing.md](testing.md).
 
 - Monitor control card, per screen: a brightness slider with icon and percentage (`src/brightness-core.js`). Disabled with a short caption when the output has no control, the user lacks `power`, or the screen is off ("Applied when the screen is on"). While dragging, values go out at most every 200 ms; the final value is sent on release; the thumb holds until the `brightness` update arrives or 3 s pass.
+- `utils/fileDrop.js`: pure helpers for the Scheduler drags (`hasFiles`, `droppedFiles` skipping folders, `dragNames`, `insertIndex`), tested in `tests/file-drop.test.mjs`.
+- Scheduler page: files dropped from the desktop anywhere on the page (default prevented, the Files card shows a drop state) go through the same path as Upload (header check, video warning, upload). A file row dragged into the playlist (pointer events: the whole row for mouse and pen, the handle for touch) is added at the drop position through `Scheduler/add_file_assets` `position`; a drag of a selected file carries the whole selection; Escape cancels.
+- Ticker card: an Enabled switch applies at once (`Ticker/set_settings` with the saved settings and only `enabled` changed) and follows the `Ticker/settings` push; Configure opens the full settings. The card is administrator-only, like every `Ticker/*` call.
+- Gotcha: Vuetify's checkbox input overlaps a neighbouring prepend icon; a touch handle next to it needs `position: relative; z-index: 1`.
+
