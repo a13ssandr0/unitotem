@@ -25,6 +25,8 @@
 - Viewer (native): an asset replaces the one on screen only when its first frame is drawn (all kinds; web pages by paint timing): no black or white flash between pages or after images; a same-address Show reloads; a web Show before the profile exists waits instead of crashing. Test `test_native_swap.py`.
 - Viewer (native): retry, keyboard slot, 60 s hide, NetworkManager events and touch verified on a Pi 5; native logs of retry, keyboard and PDF go through loguru.
 - Qt build: qtwebengine patch, Standard font from the SansSerif hint (`unitotem-qt6` 6.12.1-1~unitotem4); the control-font user script is removed from `WebView.qml`.
+- Web UI: login and setup cards fit 320 px phones; scheduler playlist tab and toolbar, Add URL dialog, remote address row and network list chips fixed on phones; settings cards have equal gutters; touch targets at least 40 px and text at least 12 px on touch screens; touch reorder of playlist rows works (handle always shown, `force-fallback`).
+- Tools: `gen-api-types.py` runs without root files; `ui-reorder.py` honours credentials.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

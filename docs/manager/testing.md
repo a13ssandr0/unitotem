@@ -112,3 +112,5 @@ Unit (`manager/tests/`), `.venv/bin/python -m pytest`:
 - Front end: `cd webui && npm test`.
 
 UI (`tools/ui-*.py`): needs `google-chrome`, `websockets`, `httpx` (repo `.venv`) and, except `ui-panes.py` and `ui-ticker.py`, `--host` of a running node. Run `ui-smoke.py --out before.json`, change, run `--compare before.json`, then the feature tools.
+- `tools/gen-api-types.py` runs without any `/etc` access (paths redirected to a temp dir before the import); `ui-reorder.py` honours `--user` and `--password`; `ui-layout.py` and `ui-notifications.py` need a real node (screens, `--push`).
+
