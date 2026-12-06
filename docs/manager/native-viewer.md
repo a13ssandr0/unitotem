@@ -231,4 +231,5 @@ Fidelity is luma SSIM against the CEF stack in the identical VM (1920x1080) unle
 - Automatic bar colour: the native one equals the true mean within one level; CEF's canvas downscale deviates by up to 9/255 in one channel.
 - Differences found: Identify drew DejaVu Sans Bold instead of Noto Sans Bold; idle pages (No Assets, Welcome) showed the keyboard button, which the CEF page hides; PDF cover is about 0.5 px off vertically; the text field of a web page uses a serif font in QtWebEngine where CEF uses DejaVu Sans. A bounding-box check on differences next to SSIM catches what a high SSIM hides (the 56 px button changes SSIM by 0.001).
 - Not comparable: Welcome with Wi-Fi (no hotspot in a VM), the open keyboard panel (no touch device), animated video (no phase match across VMs), the native boot idle kind (the separate splash process draws it).
+- `ReloadPage` -> `WindowState.reload_page` -> `StageController.reloadPane(pane)` -> signal `paneReload(pane)` -> `Pane.qml` calls `reload()` of the front web view (idle scenes, images, video and PDF are left alone). Pi 5: a click made the page's server see a new request within 4 s and the page's own timer restarted.
 

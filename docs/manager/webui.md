@@ -171,3 +171,5 @@ Build and dev:
 - Terminal: on a coarse pointer it is not focused at open (that would raise the keyboard); a tap or the title-bar keyboard button focuses it, and the button hides the keyboard again. With the keyboard open a row of Esc, Tab, Ctrl (sticky) and the arrows shows under the terminal.
 - Gotchas: a title-bar button that depends on focus must cancel `pointerdown` and `mousedown`, or the tap blurs the terminal first. noVNC is imported before the websocket exists: the server speaks first and early bytes are lost.
 
+
+- Scheduler Reload (toolbar): reloads the web page shown in the viewer for the selected playlist (`Scheduler/reload_pages`, logic in `utils/reloadPage.js`). Disabled unless the playlist's current asset is a web page. The icon turns until the server answers; the snackbar "No web page is showing" appears when no pane was asked.
