@@ -29,7 +29,7 @@
 - Tools: `gen-api-types.py` runs without root files; `ui-reorder.py` honours credentials.
 - Viewer (native): H.264 zero copy on the Pi 4 (ES context, external-texture patch 0003: no red picture, full-range streams correct): 1080p30 from 0.79 to 0.29 cores; zero copy only with an ES context.
 - Viewer (native): one web profile shared by all windows (a second output no longer crashes the manager); every window goes to its own output; startup no longer hangs with two outputs.
-- Viewer (native): orderly shutdown (windows, shared web profile, application) fixes the SIGSEGV at stop and restart; `STOPPING=1`; a stop during window creation is applied at once.
+- Viewer (native): orderly shutdown (windows, shared web profile, application) fixes the SIGSEGV at stop and restart; `STOPPING=1`; a stop during window creation is applied at once; verified with 25 cycles on a Pi 4 and 30 on an amd64 PC.
 - Benchmark: Settings, Benchmark: job, API, native runner, reference table of Pi 3/4/5 and PC, JSON report, `unitotem-bench-data` clips.
 - Manager: opt-in usage statistics (first-setup choice, Settings, weekly anonymous report, error signatures, benchmark numbers, `unitotem-telemetry --show`, backup part); reference receiver `tools/telemetry-server` with k-anonymity.
 - Screens: `reset_output` on an output without a preferred mode goes to its first listed mode.
