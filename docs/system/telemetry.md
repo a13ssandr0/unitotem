@@ -37,18 +37,17 @@ Uncertain:
 | Ubuntu Report | box ticked by default before 25.10, then Ubuntu Insights, opt-in [V single secondary source: https://discourse.ubuntu.com/t/ubuntu-insights-how-telemetry-is-changing-on-ubuntu-desktop/73442] | hardware, partitions, approximate location |
 | Firefox | not verified | not verified |
 
-## 5. Options
-| | Pros | Cons |
-|---|---|---|
-| A: none | no legal risk; trust | blind to bugs, hardware, versions |
-| B: default-on minimal | best coverage; matches Homebrew model | art. 5(3) consent risk [I]; trust cost |
-| C: opt-in at first setup | clean legal basis (consent); matches Debian/Home Assistant | lower coverage, biased sample |
+## 5. Decision and implementation
+Opt-in (option C of the design review, user decision 2026-12-07): one short choice at first setup (after the administrator account is created) and the same switch in Settings, Usage data. Nothing is recorded or sent before the administrator chose Share; the choice is a node setting (`telemetry.json`) and a backup part; a reset or an upgrade without an answer asks again, to administrators only, until answered. Turning it off stops sending at once and deletes what was waiting.
+- Report, once per ISO week at a random moment, at most one attempt per UTC day, silent on failure: `schema`, `week`, `version`, `build` (date), `arch`, `hardware` (Pi model, or CPU vendor and generation), `os` (Debian major), `kernel` (major.minor); optional `errors` (up to 10 of `{class, where}`, `where` = 16 hex of a hash of the exception class, the file path relative to the manager and the line, computed on the device, no message text) and `benchmark` (numbers only: `decode_h264_fps`, `decode_hevc_fps`, `decode_vp9_fps`, `decode_av1_fps`, `render_fps`, `decode_score`, `render_score`, from the built-in benchmark). At most 2048 bytes, built from an allow-list and validated on send and on receipt (`utils/telemetry/schema.py`, a byte-identical copy in the receiver).
+- Sender: https only (http to loopback for tests), TLS verified, no redirects, 10 s timeout, 1 KiB read limit; the URL has no credentials, query or fragment. The receiving address is the setting `telemetry_url` (environment `TELEMETRY_URL` or option `--telemetry_url`); empty means nothing is sent and Settings shows "No receiving server".
+- The node keeps only the ISO week it last sent, the day of the last attempt and the pending signatures. Error signatures come from a loguru sink and `sys.excepthook`/`threading.excepthook`, only for frames inside the manager's own code, de-duplicated and capped.
+- `unitotem-telemetry --show` prints the exact next report, `--status` the choice; Settings, Usage data, "What is sent" shows the same payload. Core API: `Settings/Telemetry/status` (any user: `{choice, configured}`), `set_choice(share)` and `payload()` (administrators), every change pushed to the administrators' pages.
+- Receiver (`unitotem-manager/tools/telemetry-server`, standard library and sqlite): counts per (week, version, arch, hardware class), per (week, version, hardware, error class, hash) and benchmark sums per (week, hardware, field); stores no request, address or timestamp finer than the week; accepts the current week and its two neighbours; `GET /v1/stats?week=` publishes only cells of at least 10 reports (smaller ones merged into "other", itself published at 10 or more); one global token bucket (20 per second, burst 100); no access log; TLS and per-address limits belong to the reverse proxy (`access_log off`, `limit_req_zone $binary_remote_addr`).
 
-Suggested [I]: C with a prominent first-setup choice, or B only after legal review of the "strictly necessary" and update-check argument.
-
-## 6. Draft first-setup notice
-EN: "Help improve UniTotem by sending anonymous data once a week: version, hardware type and error codes. No content, no identifiers." Buttons: **Share** / **Do not share**.
-IT: "Aiuta a migliorare UniTotem inviando ogni settimana dati anonimi: versione, tipo di hardware e codici di errore. Nessun contenuto, nessun identificativo." Pulsanti: **Condividi** / **Non condividere**.
+## 6. First-setup notice
+EN: "Help improve UniTotem by sending anonymous data once a week: version, hardware type and error codes. No content, no identifiers." Buttons: **Share** / **Do not share**, equal weight, none preselected.
+IT: "Aiuta a migliorare UniTotem inviando ogni settimana dati anonimi: versione, tipo di hardware e codici di errore. Nessun contenuto, nessun identificativo." Pulsanti: **Condividi** / **Non condividere**. The web UI has no translation mechanism: only the English text is shown.
 
 ## 7. For a lawyer or DPO
 1. Does art. 5(3) (Italian transposition, art. 122 Codice privacy [I]) apply, and is any part "strictly necessary"?

@@ -29,6 +29,10 @@
 - Tools: `gen-api-types.py` runs without root files; `ui-reorder.py` honours credentials.
 - Viewer (native): H.264 zero copy on the Pi 4 (ES context, external-texture patch 0003: no red picture, full-range streams correct): 1080p30 from 0.79 to 0.29 cores; zero copy only with an ES context.
 - Viewer (native): one web profile shared by all windows (a second output no longer crashes the manager); every window goes to its own output; startup no longer hangs with two outputs.
+- Viewer (native): orderly shutdown (windows, shared web profile, application) fixes the SIGSEGV at stop and restart; `STOPPING=1`; a stop during window creation is applied at once.
+- Benchmark: Settings, Benchmark: job, API, native runner, reference table of Pi 3/4/5 and PC, JSON report, `unitotem-bench-data` clips.
+- Manager: opt-in usage statistics (first-setup choice, Settings, weekly anonymous report, error signatures, benchmark numbers, `unitotem-telemetry --show`, backup part); reference receiver `tools/telemetry-server` with k-anonymity.
+- Screens: `reset_output` on an output without a preferred mode goes to its first listed mode.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

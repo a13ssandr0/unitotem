@@ -90,7 +90,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 - `outputs()`: every output with `name`, `enabled`, `transform`, `current`, `modes[{width, height, refresh_mhz, preferred, current}]`, `saved`, `orientation`, `flip`, `pending {width, height, refresh_mhz, revert_at}` (Unix seconds; null when nothing waits).
 - `set_mode(name, width, height, refresh_mhz)`: the mode must be one the output lists, else an error. Applied at once (`wlr-randr --output X --mode WxH@R.RRRHz`); reverted after 15 s unless `confirm_mode`. A second change before that reverts to the mode from before the first.
 - `confirm_mode(name)`: keeps the waiting mode and saves it (`viewer_settings.json` `modes`). Error when no change waits.
-- `reset_output(name)`: preferred mode and normal transform (`wlr-randr --preferred --transform normal`); clears the saved mode, turn and mirror of the output and resets the windows on it.
+- `reset_output(name)`: preferred mode (the first listed mode when the output has none, for example a connector forced with `video=` or a sink without EDID) and normal transform (`wlr-randr --preferred --transform normal`); clears the saved mode, turn and mirror of the output and resets the windows on it.
 
 `Settings/Display/Touch/` (admin; `devices`, `setup` pushed): `devices()`, `set_output(key, output?)` (None = whole screen), `forget(key)`, `set_orientation(key, turn=0, flip=0)`, `setup()`, `start_setup(key, method)`, `confirm_setup()`, `cancel_setup()`, `reset(key)`.
 
