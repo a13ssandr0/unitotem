@@ -307,6 +307,10 @@ Installed size removed by the stage-1 reductions, from an `apt-get -s` replay of
 | amd64 `.img.xz` | 1152 MB | 1009 MB |
 
 Kept because they are hard dependencies: `libavfilter10`/`libavcodec61` with `libflite1` and `libcodec2` (wayvnc -> libneatvnc -> ffmpeg), `libllvm19` + `libz3-4` (Mesa llvmpipe/radeonsi), `perl` (ddcutil -> i2c-tools), `firmware-nvidia-gsp`, `firmware-amd-graphics` (amd64).
+- 2026.12~dev14 (native viewer with own Qt 6.12 `unitotem5`, PDF stack): amd64 `.img.xz` 1474 MiB, ROOT_A used 4030 MB, 885 packages (Installed-Size sum 3.58 GB); arm64 681 MiB, 2314 MB, 826 packages (2.15 GB). Since 2026-11-28 the amd64 image grew by 91 MiB `.xz` and 333 MB used: own Qt 284 MB, own PySide6 29 MB, Poppler data and library 18 MB. The 2.6 GB (PC) and 1.9 GB (Pi 4) root figures above date from 2026.11.52. Build 18 min (amd64) and 56 min (arm64) on the build server; `verify-image` 321 and 295 checks, 0 failed.
+- `verify-image.sh` skips the Poppler and own-PySide6 import checks when the build host architecture differs from the image: for arm64 run them on the amd64 server in a chroot through qemu-aarch64 (emulation only for these two imports; both passed).
+- Debian's `python3-pyside6.qtcore`, `.qtgui` and `.qtwidgets` (6.8) come only from `unitotem-viewer`'s Depends and serve only the CEF code (`app.py`, `window.py`, `bootsplash.py`): they pull `libshiboken6-py3-6.8`, which declares the purged `libclang1-19` (the image's force-depends state: `apt install` refuses new packages). When CEF is retired, dropping those Depends lines removes the state.
+
 
 ## Tests
 
