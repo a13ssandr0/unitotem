@@ -139,7 +139,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 
 ### Permissions
 
-Default admin. `POST /update/upload`: admin only. `Power/*`: power or admin. `Settings/Audio/*`: audio or admin. No permission: `Settings/Network/hostname`, `Settings/Update/availability`.
+Default admin. `scheduler`: playlists, assignment of playlists to panes, the window ticker and the RSS sources, refresh and interactive settings. `POST /update/upload`: admin only. `Power/*`: power or admin. `Settings/Audio/*`: audio or admin. No permission: `Settings/Network/hostname`, `Settings/Update/availability`.
 
 ## Rules and gotchas
 
