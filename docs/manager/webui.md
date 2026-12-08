@@ -12,9 +12,9 @@ Core (`webui/src/`):
 - `base.vue`: shell of every `/` page: app bar, drawer, outlet, taskbar, terminal and VNC windows, power dialogs, reconnect overlay. Owns the websocket. The app bar holds the title (hidden below 600 px), `NavProgress`, the Terminal and Watch-the-screen buttons, the bell and the user menu; the user menu holds, from the top, the theme (an exclusive three-button group: light, automatic in the middle, dark; stored in `localStorage` `themeMode`), Restart, Suspend and Power off (each only with its `Power/*` permission, each opens its confirmation dialog), a divider and Logout.
 - `api.js`: websocket client: `api` proxy, `useApiState`, `onApi`, `onOpen`, `canCall`, schema loader. `api.d.ts` is generated (`tools/gen-api-types.py`), do not edit.
 - `windows.js`: registry of open floating windows (taskbar source). `notifications.js`: notification click and action handling.
-- `keyboard.js`, `keyboard-layouts.js`: on-screen keyboard module for the viewer page (layout ids `lang` or `lang/variant`). `keyboard/` is generated data (`tools/keyboard/aosp_layouts.py`, from AOSP LatinIME).
-- `ticker.js`, `ticker-core.js`: RSS ticker for the viewer page; `ticker-core.js` is DOM-free and tested. See [layout-and-ticker.md](layout-and-ticker.md).
-- `pdf-view.js`: one-page PDF renderer (pdf.js) for the viewer. `settings.scss`: Vuetify overrides.
+- `keyboard-layouts.js`: layout ids `lang` or `lang/variant` of the keyboard settings. `keyboard/` is generated data read by the web UI and the native viewer (`tools/keyboard/aosp_layouts.py`, from AOSP LatinIME).
+- `ticker-core.js`: RSS ticker logic of the settings preview; DOM-free and tested (the viewer has its port `native/ticker.py`). See [layout-and-ticker.md](layout-and-ticker.md).
+- `settings.scss`: Vuetify overrides.
 - `password-rules.js`: DOM-free mirror of the server password policy (`evaluate`, `failedIds`, `isValid`). Spec from `password_policy` (WS) or `window.__INITIAL_STATE__.rules`. Tested against `manager/tests/password_vectors.json`.
 - `webui/vite.config.mjs`, `webui/package.json`: build, dev server, scripts. `webui/tests/ticker-core.test.mjs`, `webui/tests/password-rules.test.mjs`: node tests.
 
@@ -91,7 +91,6 @@ HTTP endpoints:
 | `GET /uploaded/<name>` | download, preview |
 | `GET /backup/parts`, `GET /backup?parts=`, `POST /backup`, `DELETE /backup?parts=` | backup, restore, reset |
 | `POST /devtools/open` (`window_id`) returns `{path}` | developer tools tab |
-| `POST /pdf-view/failed?file&problem&recovered` | PDF failure report |
 
 API groups (`api.*`, names as in the schema):
 - Scheduler: push `playlists`, `assets`, `current`, `files`, `default_duration`. Commands `create_playlist`, `rename_playlist`, `set_default_playlist`, `delete_playlist`, `set_default_duration`, `add_url_assets`, `add_file_assets`, `edit_asset`, `delete_asset`, `copy_assets`, `move_assets`, `reorder_assets`, `goto_asset`, `media_limits`, `next_asset`, `previous_asset`, `delete_files`.
@@ -117,7 +116,7 @@ Globals and storage:
 - Keyboard config `{enabled, button_position, layout}`; positions are the 8 edge names.
 
 Build and dev:
-- Build: `cd webui && npm ci && npm run build` writes `manager/static/` with `manifest.json`; copies `pdfjs-dist` standard fonts and cmaps to `assets/pdfjs/`.
+- Build: `cd webui && npm ci && npm run build` writes `manager/static/` with `manifest.json`.
 - Entries: `main`, `keyboard`, `ticker`, `pdf`; the last three are loaded by the viewer page.
 - Dev: `npm run dev` on port 3000; non-module requests go to `UNITOTEM_BACKEND` (default `https://localhost`) with header `X-Unitotem-Vite-Dev: 1`.
 
@@ -175,4 +174,4 @@ Build and dev:
 - Scheduler Reload (toolbar): reloads the web page shown in the viewer for the selected playlist (`Scheduler/reload_pages`, logic in `utils/reloadPage.js`). Disabled unless the playlist's current asset is a web page. The icon turns until the server answers; the snackbar "No web page is showing" appears when no pane was asked.
 - Phone sizes: the pre-login cards are `min(450px, 100%)` (login) and `min(520px, 100%)` (setup): a fixed width inside a `v-col` widens the column past the viewport. Settings cards in a `flex-column` root use `ma-4` with `width: calc(100% - 32px)` (gutter 24 px = 8 main padding + 16, vertical gap 16 px). Below 600 px the playlist tabs have their own row. On a coarse pointer (`@media (pointer: coarse)`, unscoped style in `base.vue`) buttons and inputs are at least 40 px and small text at least 12 px, the floating-window title bar is 40 px, and the playlist row handle is always shown with Sortable `force-fallback` (native drag needs a long press on Android).
 - Verified on an Android emulator (Chrome 134, real `adb input`): upload through the file picker, drag from Files to the playlist and reorder by the touch handle, Reload, the ticker switch, Terminal with the real soft keyboard (the window shrinks to the visual viewport, extra keys row), Screen window. Non-administrators do not see the ticker card or the area, pane and ticker editors (permission, hidden by design like Settings, Terminal and Screen).
-
+- Viewers page: the News sources card and the RSS ticker section of the window dialog show for users who may call `Ticker/sources` and `Ticker/set_settings` (`canCall`, the `scheduler` permission); the area and pane-tree editors show for administrators only.

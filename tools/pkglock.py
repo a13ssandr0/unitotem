@@ -14,7 +14,7 @@
         exit 0: nothing newer   10: updates, none security-related   20: security updates (build-unitotem.sh renews the lock)
 
 Lock line:   name==version        (an archive package, pinned)
-             local name==version  (built by us - unitotem-*, the CEF wheel, the repackaged python libs - recorded, never pinned)
+             local name==version  (built by us - unitotem-*, python3-unitotem-pyside6, the repackaged python libs - recorded, never pinned)
 
 Backports. A package locked at a trixie-backports build (version with ~bpo) is compared with the newest backports version and reported as an
 update from trixie-backports. A package locked at a stable version is only reported when backports has a newer one (NOT used: the lock stays).
@@ -33,7 +33,7 @@ import argparse, collections, concurrent.futures, datetime, json, os, re, shutil
 
 os.environ["LC_ALL"] = "C"          # apt output is localised: every parser below reads the English words
 LOCAL_RE = re.compile(r"unitotem|\+rpt\d*-local")                 # versions built by us
-LOCAL_NAME_RE = re.compile(r"unitotem|^python3-cefpython3$")        # built by us, by name: ~devN alone is no marker
+LOCAL_NAME_RE = re.compile(r"unitotem")        # built by us, by name: ~devN alone is no marker
 SECURITY_RE = re.compile(r"-security")
 URGENCY_ORDER = ["low", "medium", "high", "critical", "emergency"]
 WATCH_BACKPORTS = re.compile(r"^(linux-image-(amd64|rpi.*)|linux-headers-amd64|mesa-.*|libgl1-mesa-dri|firmware-.*|labwc|"

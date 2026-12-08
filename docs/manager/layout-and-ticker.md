@@ -21,13 +21,11 @@ Paths: relative to `unitotem-manager/`
 | `manager/api/viewers.py` | Layout API (`Viewers/layout`, `set_area`, `split_pane`, `close_pane`, `set_split_ratio`) |
 | `manager/webview/controller.py` | `_commit_layout`, `_push_layout`, `_wanted_playlists`, `_sync_window`, `_supports_layout` |
 | `manager/utils/backup.py` | Backup parts `layouts`, `ticker` |
-| `manager/plugins/unitotem_viewer/app.py` | `SetWindowLayout`, `SetTicker`, `TickerItems`, `_apply_ticker` |
-| `manager/plugins/unitotem_viewer/static/boot-screen.html` | `#area`, `#ticker-host`, `setTickerPlacement()`, `applyTicker()` |
-| `webui/src/ticker-core.js` | Pure logic: template parser and renderer, time formats, selection, geometry |
-| `webui/src/ticker.js` | Page module (Vite entry), exposes `window.utTicker` |
+| `manager/plugins/unitotem_viewer/native/{app,stage,layout,panes,ticker}.py`, `native/qml/{Stage,Pane,Ticker}.qml` | `SetWindowLayout`, `SetTicker`, `TickerItems`: content area, panes, bar |
+| `webui/src/ticker-core.js` | Pure logic: template parser and renderer, time formats, selection, geometry (settings preview; the viewer's `native/ticker.py` is its port) |
 | `webui/src/components/WindowLayout.vue`, `PaneTree.vue` | Layout and panes section of the window dialog (`ViewerDetail.vue`, opened from a window name on the Viewers page) |
-| `webui/src/components/TickerSettings.vue`, `TickerSources.vue` | Bar settings with preview and template presets (window dialog, administrators); feed sources (Viewers page, administrators) |
-| `tools/ticker/` | Test page, feed server, board scripts (test helpers, not shipped) |
+| `webui/src/components/TickerSettings.vue`, `TickerSources.vue` | Bar settings with preview and template presets (window dialog, `scheduler` permission); feed sources (Viewers page, `scheduler` permission) |
+| `tools/ticker/` | Feed server, board scripts (test helpers, not shipped) |
 
 ## How it works
 Layout:
@@ -37,12 +35,12 @@ Layout:
 - Split: the pane keeps its id; the new pane gets `next_id`, goes right (`h`) or below (`v`).
 - Close: the sibling takes the parent's place. Closing the main pane promotes the next leaf; its playlist becomes the assignment.
 - No entry = default layout (one pane, full area). A default layout with default ticker is not stored.
-- `area` exists because under Wayland the compositor owns window geometry: the content rectangle is a page property set from the web UI (for example the middle third of a tall vertical panel).
+- `area` exists because under Wayland the compositor owns window geometry: the content rectangle is a viewer property set from the web UI (for example the middle third of a tall vertical panel).
 - Area, panes, screensaver overlay and keyboard live in content space, so a window turned by content orientation or by the compositor (`wlr-randr --transform`, orientation stays 0) lays out the same.
-- Page contract for panes: flat, absolutely positioned percent children of `#panes`; never nest them or move one to another parent (the iframe or video would reload). A surviving pane keeps playing through splits, closes and splitter drags; stages of closed panes are destroyed.
-- The page sanitises what the manager sends (areas clamped, invalid tree ignored and the old one kept). A `Show` for a pane the layout has not created yet is kept, latest per pane, until the next layout. A new pane has no playlist of its own and plays the default playlist until it is given one (`layout_info` carries the effective playlist).
+- Panes are flat, absolutely positioned percent rectangles of the window's stage (`qml/Stage.qml`, one `Pane.qml` per leaf, `native/layout.py`); a pane is never moved to another parent (its web page or video would reload). A surviving pane keeps playing through splits, closes and splitter drags; closed panes are destroyed.
+- The viewer sanitises what the manager sends (areas clamped, invalid tree ignored and the old one kept). A `Show` for a pane the layout has not created yet is kept, latest per pane, until the next layout. A new pane has no playlist of its own and plays the default playlist until it is given one (`layout_info` carries the effective playlist).
 - Sound output is per window for all panes; a video's volume is per asset.
-- Access: the area, split and close controls and the ticker settings are for administrators and hidden for the others. Pane playlists are changed with `assign_playlist` (scheduler permission).
+- Access: the area, split and close controls are for administrators and hidden for the others. The ticker follows the playlist: every `Ticker/*` function (sources, window bar, fetch, preview) needs the `scheduler` permission (administrators have it), so whoever decides what is displayed also decides which feeds. Pane playlists are changed with `assign_playlist` (scheduler permission).
 - Editor hint above 4 panes: on a Pi 4 videos are decoded by the CPU (about four 720p videos at once); still pictures and static web pages cost about 1 % of a core per pane. The editor cannot detect video.
 
 Ticker:
@@ -52,16 +50,15 @@ Ticker:
 - A source deleted or re-addressed while its fetch is in flight: the answer is dropped, nothing is recorded or notified for it.
 - Admin notification `ticker.source.<id>` after 2 consecutive failures (link `/viewers`). Resolved on success, disable or delete.
 - Merge: enabled sources, dedup by link (else `source.id:item.id`), newest first, cap 500. Items without a date get the first-seen time. On equal time the first listed source wins.
-- `on_items` fires only when the merged list changes. `on_status` fires on source state changes (administrators only).
+- `on_items` fires only when the merged list changes. `on_status` fires on source state changes (users with the `scheduler` permission).
 - To windows: `items_changed` to every window with the bar on; `window_appeared` on creation; `refresh_all` after restore or reset; `set_settings` to the edited window.
-- Page: `applyTicker()` receives `window.__utTickerConfig` and `__utTickerItems` by DevTools evaluate, loads the `ticker` entry once the bar is on, calls `utTicker.update(cfg, items)`.
-- The page selects headlines each cycle with the device clock (`count`, `today`, `range`); one timer for the next expiry, no polling.
-- Crawl: each lane recycles pages. A page is one element with consecutive headlines and one linear `transform` Web Animation; pages chain by `startTime` on `document.timeline`. Max 8192 px per page, 3 pages ahead per lane, pool of 4.
-- Any CSS or JS animation has a fixed compositor cost per animated layer in this CEF on Wayland (60 fps compositing plus an empty `BeginMainFrame` per frame), even one empty animated div: do not chase that cost in the ticker code. The animated boot page also caps a Pi 4 page at about 40 fps and uses about 85 % of a core: measure Pi performance on a static page (`tools/ticker/board-static-page.py`).
-- Bar height is `--ticker-h` on `#area`; 0 px when nothing is selected and no clock is shown.
-- Resize or rotation (ResizeObserver) rebuilds the lanes; the crawl restarts pre-filled.
+- Viewer: `SetTicker` and `TickerItems` reach `native/ticker.py` (the port of `ticker-core.js`) through the stage; the bar is drawn by `qml/Ticker.qml`.
+- The viewer selects headlines each cycle with the device clock (`count`, `today`, `range`); one timer for the next expiry, no polling.
+- Crawl: each lane recycles pages. A page holds consecutive headlines drawn into tiles of at most 2048 px, moved linearly by one frame clock; max 8192 px per page, pool of 4. Details and measurements: [native-viewer.md](native-viewer.md).
+- Measured with the earlier CEF viewer: any CSS or JS animation had a fixed compositor cost per animated layer on Wayland, even one empty animated div. The native bar costs 0.03-0.1 cores on a Pi 5 ([native-viewer.md](native-viewer.md)).
+- Bar height is 0 px when nothing is selected and no clock is shown.
+- Resize or rotation rebuilds the lanes; the crawl restarts pre-filled.
 - A change of the headline list never touches pages already built in a lane; only pages not yet built use the new list, so the crawl never jumps or repeats.
-- At fractional pixel offsets the composited layer is bilinearly resampled, so text is slightly softer while the bar moves. Accepted: rounding positions from script caused 1/2 px steps.
 
 ## Interfaces
 `Ticker/*` WebSocket API (admin):
@@ -78,7 +75,7 @@ Ticker:
 | `settings` | `viewer_id`, `window_id` | `{settings}` |
 | `set_settings` | `viewer_id`, `window_id`, `settings` | numbers clamped; other errors refused, nothing changes |
 
-Pushes `Ticker/sources` and `Ticker/settings` go to administrator sessions only.
+Pushes `Ticker/sources` and `Ticker/settings` go to the connected sessions with the `scheduler` permission (administrators included). The failing-source notification `ticker.source.<id>` has audience `scheduler`.
 
 `Viewers/*` layout API:
 
@@ -163,7 +160,7 @@ Template language:
 ## Tests
 - `.venv/bin/python -m pytest manager/tests/test_layout.py manager/tests/test_layout_controller.py manager/tests/test_ticker_models.py manager/tests/test_ticker_feeds.py manager/tests/test_ticker_service.py` (feed tests use local HTTP servers, service tests a fake clock).
 - `cd webui && npm test` (`webui/tests/ticker-core.test.mjs`; `webui/tests/viewer-core.test.mjs` for the window list of `ViewerCore.js`).
-- `.venv/bin/python tools/ui-ticker.py [--shots DIR]`: headless Chrome against `tools/ticker/testpage.html` (needs `google-chrome`, `websockets`).
+- `manager/tests/test_native_ticker.py` (the port of `ticker-core.js` with the same vectors) and `webui` `npm test` (`ticker-core.test.mjs`).
 - `python3 tools/ticker/feedserver.py [port]`: dated, large, hostile and slow feeds for manual trials.
 
 ## Keyboard button in the bar

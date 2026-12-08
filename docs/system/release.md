@@ -28,7 +28,7 @@ Image build:
 
 - `RELEASE_VERSION` unset: taken from the installed `unitotem` package.
 - `RELEASE_VERSION` set and different from that package version: the build fails.
-- Stage 1 requires every `unitotem` package to share that version. `python3-cefpython3` is excluded: it has its own third-party version.
+- Stage 1 requires every `unitotem` package to share that version.
 
 Image files under `/usr/share/unitotem/`:
 

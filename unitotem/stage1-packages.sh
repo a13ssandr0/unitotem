@@ -365,11 +365,12 @@ fi
 apt_install ddcutil v4l-utils i2c-tools
 
 apt_install \
-    labwc wlr-randr wlopm wtype wayvnc xwayland qt6-wayland kbd \
+    labwc wlr-randr wlopm wtype wayvnc xwayland kbd \
     pipewire pipewire-audio pipewire-pulse pipewire-jack pipewire-alsa \
     wireplumber libpipewire-0.3-0 \
     libspa-0.2-bluetooth
-# No GStreamer: the viewer is CEF (own ffmpeg) and the VNC server is wayvnc.
+# No GStreamer: the viewer's Qt Multimedia uses the FFmpeg libraries and the VNC server is wayvnc. The viewer's Qt (6.12, QtWebEngine,
+# Wayland platform) is the own unitotem-qt6 package: no Debian Qt or PySide6 is installed.
 
 # ---------- UniTotem packages ----------
 
@@ -384,7 +385,7 @@ apt_install python3-gi-cairo python3-cairo gir1.2-poppler-0.18 gir1.2-freedeskto
 
 # The packages come from the manager's own build (its tools/build-debs.sh), one directory per architecture:
 #   build/extra-debs/<arch>/  unitotem (metapackage), unitotem-manager, unitotem-node, unitotem-viewer, plymouth-theme-unitotem (all arch-all,
-#   identical on both architectures), python3-cefpython3, unitotem-qt6 and python3-unitotem-pyside6 (binary: amd64 or arm64), and the two libraries Debian does not ship
+#   identical on both architectures), unitotem-qt6 and python3-unitotem-pyside6 (binary: amd64 or arm64), and the two libraries Debian does not ship
 #   (python3-fastapi-login, python3-sdbus-networkmanager). apt resolves everything else from Debian trixie (and the Raspberry Pi repository).
 LOCAL_DEB_DIR=/work/extra-debs/${ARCH}
 # There is no image without the UniTotem manager: the repository's 2.x package is not a
@@ -395,7 +396,7 @@ if ! ls "$LOCAL_DEB_DIR"/*.deb >/dev/null 2>&1; then
     exit 1
 fi
 # ...and the SET must be complete: a missing binary package would otherwise surface as an apt dependency error far from the cause.
-for pkg in unitotem_ unitotem-manager_ unitotem-node_ unitotem-viewer_ plymouth-theme-unitotem_ "python3-cefpython3_" unitotem-qt6_ python3-unitotem-pyside6_ python3-fastapi-login_ python3-sdbus-networkmanager_; do
+for pkg in unitotem_ unitotem-manager_ unitotem-node_ unitotem-viewer_ plymouth-theme-unitotem_ unitotem-qt6_ python3-unitotem-pyside6_ python3-fastapi-login_ python3-sdbus-networkmanager_; do
     ls "$LOCAL_DEB_DIR"/${pkg}*.deb >/dev/null 2>&1 \
         || { echo "ERROR: ${pkg}*.deb missing in build/extra-debs/${ARCH}/ (the complete manager set is required, see the comment above)" >&2; exit 1; }
 done
@@ -403,13 +404,13 @@ done
 if [ "$ARCH" = amd64 ] && ! ls "$LOCAL_DEB_DIR"/labwc_0.8.4*unitotem*_amd64.deb >/dev/null 2>&1; then
     echo "ERROR: labwc_0.8.4*unitotem*_amd64.deb is not in build/extra-debs/amd64/ (tools/build-debs.sh labwc): Debian's 0.8.3 has no HideCursor" >&2; exit 1
 fi
-# the binary packages (CEF and the own Qt 6.12 build, unitotem-manager/tools/qt-build/publish-debs.sh) must be for this architecture
-for pkg in python3-cefpython3 unitotem-qt6 python3-unitotem-pyside6; do
+# the binary packages (the own Qt 6.12 build, unitotem-manager/tools/qt-build/publish-debs.sh) must be for this architecture
+for pkg in unitotem-qt6 python3-unitotem-pyside6; do
     ls "$LOCAL_DEB_DIR"/${pkg}_*_${ARCH}.deb >/dev/null 2>&1 \
         || { echo "ERROR: ${pkg} for ${ARCH} is not in build/extra-debs/${ARCH}/ (a .deb of another architecture cannot be installed)" >&2; exit 1; }
 done
 # One product version for every UniTotem package (the image version is read from the installed unitotem package, stage3).
-# python3-cefpython3 and the two third-party libraries carry their own versions and are not checked.
+# The own Qt packages and the two third-party libraries carry their own versions and are not checked.
 UT_VER=""
 for deb in "$LOCAL_DEB_DIR"/*.deb; do
     p=$(dpkg-deb -f "$deb" Package)
@@ -441,15 +442,6 @@ if ls "$LOCAL_DEB_DIR"/*.deb >/dev/null 2>&1; then
         rootfs_apt purge -y haproxy
     fi
     rm -rf "${ROOTFS}/tmp/extra-debs"
-    # CEF execs cefpython3/subprocess; python3-cefpython3 3.0.0~dev5 shipped it as 0644,
-    # so CEF died with "Cannot communicate with zygote". dpkg-statoverride fixes the mode;
-    # a fixed package makes this a no-op.
-    CEFSUB=/usr/lib/python3/dist-packages/cefpython3/subprocess
-    if [ ! -x "${ROOTFS}${CEFSUB}" ]; then
-        echo ">>> WARNING: ${CEFSUB} is not executable in the package: applying a dpkg-statoverride 0755 (fix python3-cefpython3)"
-        rootfs_dpkg_statoverride --update --add root root 0755 "${CEFSUB}"
-    fi
-    [ -x "${ROOTFS}${CEFSUB}" ] || { echo "ERROR: ${CEFSUB} is not executable" >&2; exit 1; }
 fi
 
 # ---------- Clean up ----------
@@ -515,12 +507,6 @@ else
     nvidia_module_present "$KVER" \
         || { echo "ERROR: the NVIDIA module disappeared when removing the compilers" >&2; exit 1; }
 fi
-# libshiboken6 declares a dependency on libclang1-19 (the generator's library) but no shared object of it links or loads libclang.
-# dpkg --force-depends like the compilers; libllvm19 stays (Mesa).
-CLANG=$(purge_list libclang1-19)
-echo ">>> removing (dpkg --force-depends): $(echo $CLANG)"
-# shellcheck disable=SC2086
-[ -z "$CLANG" ] || rootfs_dpkg --force-depends --purge $CLANG
 if [ "$ARCH" = "amd64" ]; then
     KVER=$(rootfs_kver)
     nvidia_module_present "$KVER" \

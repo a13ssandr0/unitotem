@@ -16,7 +16,6 @@ Paths: relative to `unitotem-manager/`
 | `manager/requirements-dev.txt` | `pytest` (dev only) |
 | `tools/ui-smoke.py` | Every page in headless Chrome: console errors, exceptions, visible text; `--compare` diffs two runs; holds the `Cdp` helper the other UI tools import |
 | `tools/ui-layout.py` | Floating button position at several widths; WoL and serial fields shown only for matching mechanisms |
-| `tools/ui-panes.py` | `boot-screen.html` logic (panes, zoom, refresh, screensaver); local, no node |
 | `tools/ui-notifications.py` | Notification centre: badge, menu, dismiss, clear all, live push, admin-only items |
 | `tools/ui-playlists.py` | Scheduler: create, add, copy, rename playlists; removes what it created |
 | `tools/ui-mobile.py` | Terminal and Screen windows on phone and desktop emulation: area, no focus at open, keyboard shrink, extra keys; DevTools port 9349 |
@@ -26,7 +25,6 @@ Paths: relative to `unitotem-manager/`
 | `tools/ui-preview.py` | Asset preview is a floating window; two at once; close |
 | `tools/ui-stale-chunk.py` | A tab left open across an update recovers from a 404 on a page chunk |
 | `tools/ui-terminal.py` | Web terminal: open, run, close; refusals (no session, no admin, bad or used token, foreign origin) |
-| `tools/ui-ticker.py` | `webui/src/ticker.js` against `tools/ticker/testpage.html`; local, no node |
 | `tools/ui-touch-setup.py` | Touch-fix dialog on the Display page with a virtual touch panel; uses SSH |
 | `tools/ui-vnc.py` | Screen in browser: RFB stream, view-only vs control, teardown, admin only |
 | `tools/ui-devtools.py` | Window developer-tools button opens a connected front end |
@@ -35,9 +33,7 @@ Paths: relative to `unitotem-manager/`
 | `tools/ws-probe.py` | CLI for `/ws`: send commands, watch pushed frames |
 | `tools/gen-api-types.py` | Writes `webui/src/api.d.ts` from the API registry (`manager/api/ws/endpoints.py`) |
 | `tools/gfx-bench/` | On-target graphics benchmarks; see [testing-vm.md](testing-vm.md) |
-| `tools/ticker/testpage.html` and the API client module in `tools/ticker/` | Fixture page for `ui-ticker.py`; API client imported by `ui-reorder.py` |
-| `tools/ticker/deploy-board.sh HOST [PASSWORD]` | Puts this checkout's manager code on an image board without building a deb: changed directories are copied under `/var/lib/unitotem/ticker-test` and bind-mounted over `/usr/share/unitotem-manager`; `feedparser` from a volatile drop-in; nothing survives a reboot; build the web UI first (`cd webui && npx vite build`) |
-| `tools/ticker/board-run.py` | Drives the real ticker through the WebSocket API and takes real page pixels (`--host`, `--feeds`, `--out`, `--only`; item `trace` runs `board-trace.py`); needs `board-cdp.py` and `board-cpu.py` copied to `/var/lib/unitotem/ticker-test` on the board (`deploy-board.sh` does not) and `feedserver.py` running |
+| `tools/ticker/board-run.py` | Drives the real ticker through the WebSocket API and takes real page pixels (`--host`, `--feeds`, `--out`, `--only`; item `trace` runs `board-trace.py`); needs `board-cdp.py` and `board-cpu.py` copied to `/var/lib/unitotem/ticker-test` on the board (copy them with scp) and `feedserver.py` running |
 | `tools/ticker/board-cpu.py SECONDS LABEL`, `board-trace.py SECONDS LABEL [block] [WINDOW]`, `knobs.py HOST FEEDS_URL 'label={json}'` | CPU of the manager process tree as percent of one core; frames drawn, gaps and main-thread work; CPU per bar setting |
 
 ## How it works
@@ -51,7 +47,7 @@ Paths: relative to `unitotem-manager/`
 - Dev run (no board): use `.venv` (Python 3.14) and run `manager/init.py`, never `main.py` (init creates the asyncio loop before importing main). Headless: `init.py --no_gui=true --port 8080 --port_secure 8443` with `--assets_file`, `--users_file`, `--remote_file`, `--envfile`, `--certfile`, `--keyfile` pointing into a scratch directory.
 - CDP check of a kiosk page without a browser: use the viewer's DevTools endpoint on loopback port 9223 (open a target with `/json/new?url`, then `Runtime.evaluate` over its WebSocket). A tab left open across a deploy needs a reload before concluding anything is broken.
 - Decoder: confirm which video decoder ran only with the CDP Media domain (`kVideoDecoderName`, `kIsPlatformVideoDecoder`, `tools/gfx-bench/vdec.py`); never infer it from CPU cost. The `videoDecoding` array and the `video_decode` feature stat do not prove offload.
-- CPU measurement: `/proc/<pid>/stat` utime+stime deltas over a wall-clock window, summed over the process tree (CEF runs in subprocesses). `ps pcpu` is a lifetime average; do not use it.
+- CPU measurement: `/proc/<pid>/stat` utime+stime deltas over a wall-clock window, summed over the process tree (the web engine runs in subprocesses). `ps pcpu` is a lifetime average; do not use it.
 
 ## Interfaces
 - pytest: `.venv/bin/python -m pytest` (all), `-k <name>`, or a file path.
@@ -64,10 +60,9 @@ Paths: relative to `unitotem-manager/`
 | `ui-preview.py` | `--file NAME` (required, uploaded image) |
 | `ui-devtools.py` | `--out-dir DIR` (`/tmp/devtools-shots`), `--wait SEC` (25) |
 | `ui-touch-setup.py` | `--out-dir DIR` (`/tmp/touch-ui`) |
-| `ui-ticker.py` | `--shots DIR` |
 | `terminal-login-keepalive.py` | `--skip-timeout` |
 | `ws-probe.py` | `--send TARGET` (repeatable), `--args JSON`, `--watch TARGET` (repeatable), `--timeout SEC` (10), `--count N` (0 = no limit) |
-| `ui-layout`, `ui-panes`, `gen-api-types` | none |
+| `ui-layout`, `gen-api-types` | none |
 
 - Chrome DevTools ports (fixed; run one tool at a time): smoke 9333, playlists 9334, preview 9335, terminal 9336, notifications 9337, vnc 9338, layout 9339, stale-chunk 9341, ticker 9344, devtools 9345, touch-setup 9347, reorder 9348, panes 9446.
 - Exit codes: 0 all checks pass; 1 any FAIL or login failure (`ui-smoke.py --compare` also 1 on differences). `ws-probe.py` 1 on login or send failure.
@@ -111,6 +106,6 @@ Unit (`manager/tests/`), `.venv/bin/python -m pytest`:
 - Notifications and VNC: `test_notifications`, `test_desktop_notifications`, `test_vnc`.
 - Front end: `cd webui && npm test`.
 
-UI (`tools/ui-*.py`): needs `google-chrome`, `websockets`, `httpx` (repo `.venv`) and, except `ui-panes.py` and `ui-ticker.py`, `--host` of a running node. Run `ui-smoke.py --out before.json`, change, run `--compare before.json`, then the feature tools.
+UI (`tools/ui-*.py`): needs `google-chrome`, `websockets`, `httpx` (repo `.venv`) and, `--host` of a running node. Run `ui-smoke.py --out before.json`, change, run `--compare before.json`, then the feature tools.
 - `tools/gen-api-types.py` runs without any `/etc` access (paths redirected to a temp dir before the import); `ui-reorder.py` honours `--user` and `--password`; `ui-layout.py` and `ui-notifications.py` need a real node (screens, `--push`).
 

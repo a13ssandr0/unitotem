@@ -35,6 +35,8 @@
 - Screens: `reset_output` on an output without a preferred mode goes to its first listed mode.
 - Image: native viewer with own Qt 6.12 (`unitotem5`) and the PDF stack, plymouth theme skips `update-initramfs` on A/B; build 2026.12~dev14 verified (321 amd64, 295 arm64 checks, amd64 booted in a VM); package locks renewed (PDF stack, security updates).
 - Ticker: sources, window bar and failing-source notification follow the playlist permission (`scheduler`); area and pane tree stay administrator-only.
+- CEF removed: cefpython, `vendor/cefpython`, the CEF viewer, its page, routes and CEF build tooling and docs, `viewer_backend`, the Debian PySide6 and `qt6-wayland` dependencies, pdf.js and simple-keyboard; `user_agent()` is a constant Chrome/140 string; the image no longer purges `libclang1-19` and `verify-image` checks that CEF and Debian PySide6 are absent (about 360 MB installed less, estimate).
+- Web UI: pdf.js, simple-keyboard and the viewer-page entries removed; the manager no longer serves the idle and PDF pages.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

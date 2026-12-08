@@ -28,11 +28,8 @@ Component documentation of the UniTotem repository. System docs describe the ima
 - [scheduler.md](manager/scheduler.md): playlists, assets, uploads, assignment to windows and panes.
 - [legacy-import.md](manager/legacy-import.md): import of a 2.x node (settings, media, timers) and its migration by the deploy.
 - [layout-and-ticker.md](manager/layout-and-ticker.md): window layouts and the RSS ticker.
-- [viewer.md](manager/viewer.md): fullscreen CEF windows, Qt splash, compositor units, on-screen keyboard.
-- [native-viewer.md](manager/native-viewer.md): migration of the viewer to native Qt rendering, spikes and package census.
-- [cef.md](manager/cef.md): CEF runtime, Wayland Views API, CEF and wheel builds, codecs, hardware decode.
-  - [cef/wayland-design.md](manager/cef/wayland-design.md), [cef/pr-cef.md](manager/cef/pr-cef.md), [cef/pr-cefpython.md](manager/cef/pr-cefpython.md): Wayland patch design and upstream PR texts.
-  - [cef/lean-build.md](manager/cef/lean-build.md): reduced CEF build study.
+- [viewer.md](manager/viewer.md): fullscreen Qt windows, Qt splash, compositor units, on-screen keyboard, protocol.
+- [native-viewer.md](manager/native-viewer.md): design, decisions and measurements of the native Qt viewer.
 - [webui.md](manager/webui.md): Vue web UI, websocket client, pages, API groups.
 - [security.md](manager/security.md): accounts, capabilities, sessions, tokens.
 - [remote.md](manager/remote.md): pairing and mutual-TLS link between server and client nodes.
@@ -52,7 +49,7 @@ graph TD
     MGR --> UI["Web UI"]
     MGR --> SCH["Scheduler"]
     MGR --> NODE["Node plugin"]
-    MGR --> VIEW["Viewer with CEF under labwc"]
+    MGR --> VIEW["Native Qt viewer under labwc"]
     REL["Signed releases"] --> UPD["unitotem-update"]
     UPD --> IMG
     DEP["Deploy and OTA fallback"] --> IMG

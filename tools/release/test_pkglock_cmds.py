@@ -281,7 +281,7 @@ class PkglockCommands(unittest.TestCase):
 
     def test_our_packages_are_local(self):
         maint = "Alessandro Campolo <x@example.org>"
-        for name, ver in [("unitotem", "3.0.0~dev25"), ("plymouth-theme-unitotem", "3.0.0~dev25"), ("python3-cefpython3", "3.0.0~dev11"),
+        for name, ver in [("unitotem", "3.0.0~dev25"), ("plymouth-theme-unitotem", "3.0.0~dev25"), ("unitotem-qt6", "6.12.1-1~unitotem5"),
                           ("python3-fastapi-login", "1.10.3-0unitotem1"), ("libfoo-rpt", "1.0+rpt1-local")]:
             self.assertTrue(P.is_local(name, {"version": ver, "maintainer": maint}), name)
 

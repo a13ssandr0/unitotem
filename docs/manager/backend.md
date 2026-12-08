@@ -29,7 +29,7 @@ Routers (`manager/routers/`)
 
 Templates and resources
 - `manager/templates/__init__.py`: Jinja environment (autoescape on), Vite manifest helpers, public JS asset set.
-- `manager/templates/base.html`: web UI shell. `first-boot.html.j2`, `no-assets.html.j2`: viewer pages. `errors/error.html.j2`: error page.
+- `manager/templates/base.html`: web UI shell. `errors/error.html.j2`: error page.
 
 Utilities (`manager/utils/`)
 - `plugins.py`: `Plugin` and `BackupPart` contracts, loader (`load`, `each`, `provides`).
@@ -93,9 +93,7 @@ HTTP:
 | Method and path | Access | Purpose |
 |---|---|---|
 | GET `/health` | loopback | `{status, version}`; `version` is `release.version()` |
-| GET `/unitotem-first-boot`, `/unitotem-no-assets` | loopback, else 404 | viewer pages |
 | GET `/unitotem-first-boot/address` | loopback | SSE: the address now and at every network change; both idle pages (welcome and no assets) listen to it and rewrite `#ip` |
-| GET `/pdf-view`, POST `/pdf-view/failed` | loopback | PDF page; failure raises `pdf.render.<file>` |
 | GET `/api/schema` | session | API schema |
 | GET `/login`, `/login/users`, POST `/auth/token`, GET `/logout` | none | login (form: `username`, `password`, `src`, `remember_me`) |
 | POST `/api/settings/set_passwd` | session | JSON `{"password"}`; own password; 422 `{"detail": [reasons]}` when refused; other sessions revoked |

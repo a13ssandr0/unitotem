@@ -2,7 +2,7 @@
 
 Kiosk / digital-signage product for PCs (amd64) and Raspberry Pi 4/5 (arm64):
 - **unitotem-system** (this repository): Debian image builder, immutable A/B root with signed whole-image updates, network deploy/recovery (OTA fallback).
-- **unitotem-manager** (submodule `unitotem-manager/`): web UI + API (FastAPI, websocket), scheduler, node plugin (system settings), kiosk viewer (CEF on labwc/Wayland), Debian packages.
+- **unitotem-manager** (submodule `unitotem-manager/`): web UI + API (FastAPI, websocket), scheduler, node plugin (system settings), kiosk viewer (native Qt on labwc/Wayland), Debian packages.
 
 Docs: `docs/README.md` indexes one doc per component. Before working on a component read only its doc, not the whole code; always update the documentation in the same commit as the code, with every new finding (behaviour, measurement, gotcha).
 Developer machines, devices, credentials and procedures: `CLAUDE.local.md` (not in git). Never put them in tracked files.
