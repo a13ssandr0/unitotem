@@ -346,7 +346,9 @@ if [ "$AB_LAYOUT" = 1 ] && [ ! -x "${ROOTFS}/usr/sbin/unitotem-manager" ]; then 
         > "${ROOTFS}/etc/unitotem/update.conf"
 fi
 if [ "$ARCH" = "arm64" ]; then
-    install -m 644 /unitotem/files/config-extra.txt "${ROOTFS}/etc/unitotem/config-extra.txt"
+    # Image-owned (the update replaces it with the image): /usr/share/unitotem, never the user-state tree /etc/unitotem.
+    install -d -m 755 "${ROOTFS}/usr/share/unitotem"
+    install -m 644 /unitotem/files/config-extra.txt "${ROOTFS}/usr/share/unitotem/config-extra.txt"
 fi
 
 # ---------- System tuning ----------

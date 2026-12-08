@@ -97,6 +97,12 @@ with tempfile.TemporaryDirectory() as td:
     check("whitelist: first import", n1 >= 2 and open(data + "/upper/etc.b/hostname").read() == "kiosk\n")
     check("whitelist: re-import overwrites (change between fetch and apply)", open(data + "/upper/etc.b/unitotem/update.conf").read() == "v2\n")
 
+    # a copy of an image-owned file that moved to /usr/share is never carried into the new slot (the image's own file is used)
+    open(data + "/upper/etc.a/unitotem/config-extra.txt", "w").write("[pi4]\nhdmi_enable_4kp60=0\n")
+    uu.import_whitelist(conf, "b", "a", pl)
+    check("whitelist: legacy image-owned config-extra.txt is not imported", not os.path.exists(data + "/upper/etc.b/unitotem/config-extra.txt"))
+    check("whitelist: the other unitotem files are still imported", open(data + "/upper/etc.b/unitotem/update.conf").read() == "v2\n")
+
     # ---- release builder (arm64) + bootfiles install, via the fake server ----
     MIB = 1 << 20
     fat = os.path.join(td, "fat.img"); sh("mkfs.fat", "-C", "-F32", "-n", "FIRMWARE", fat, "65536")

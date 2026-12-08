@@ -800,6 +800,11 @@ def merge_identity_into(conf, new_slot, new_root_mnt=None):
     return res
 
 
+# Files an earlier image shipped under /etc (user state) that now live under /usr/share: a copy in the old slot's upper is never carried over,
+# the new image's own file is the only one used.
+LEGACY_IMAGE_FILES = ("unitotem/config-extra.txt",)
+
+
 def import_whitelist(conf, new_slot, old_slot, plist):
     """Copy the whitelisted /etc paths from the OLD slot's overlay upper into the NEW slot's. Run again at
     `apply`, so settings changed between the download and the switch are not silently left behind."""
@@ -824,6 +829,9 @@ def import_whitelist(conf, new_slot, old_slot, plist):
                     shutil.copy2(src, tmp, follow_symlinks=False)
                     os.replace(tmp, dst)
                 n += 1
+    for rel in LEGACY_IMAGE_FILES:
+        try: os.unlink(os.path.join(new_etc, rel))
+        except OSError: pass
     return n
 
 

@@ -715,7 +715,7 @@ EOF
 # only then does promote-default flip the permanent default.
 # The rpi branches write a minimal config.txt/tryboot.txt with only the kernel=/initramfs= lines, so the fallback
 # never depends on the image's config.txt; other boot options come from unitotem/files/config-extra.txt (appended
-# after those lines, installed by stage2-configure.sh). A missing file (amd64) is not an error.
+# after those lines; the image ships it as /usr/share/unitotem/config-extra.txt, installed by stage2-configure.sh). A missing file (amd64) is not an error.
 append_config_extra() {
     local extra_file="$1" dest="$2"
     [ -f "$extra_file" ] && cat "$extra_file" >> "$dest"
@@ -805,7 +805,7 @@ EOF
                     echo "kernel=kernel8.img"
                     echo "initramfs initramfs8 followkernel"
                 } > "$mnt/tryboot.txt"
-                append_config_extra "$t/etc/unitotem/config-extra.txt" "$mnt/tryboot.txt"
+                append_config_extra "$t/usr/share/unitotem/config-extra.txt" "$mnt/tryboot.txt"
                 sync; ota_umount_bootfs_rw "$bootfs_dev" "$mnt"
                 ab_write_pending "$t"
                 ota_final_status
@@ -823,7 +823,7 @@ kernel=kernel8.img
 initramfs initramfs8 followkernel
 cmdline=cmdline-trial.txt
 EOF
-            append_config_extra /mnt/newroot/etc/unitotem/config-extra.txt "$mnt/tryboot.txt"
+            append_config_extra /mnt/newroot/usr/share/unitotem/config-extra.txt "$mnt/tryboot.txt"
             echo "console=tty1 console=ttyS0,115200 root=LABEL=ROOT rootfstype=ext4 rootwait ro quiet unitotem.ota.bootcount=1" \
                 > "$mnt/cmdline-trial.txt"
             sync; ota_umount_bootfs_rw "$bootfs_dev" "$mnt"
@@ -842,7 +842,7 @@ enable_uart=1
 kernel=kernel8.img
 initramfs initramfs8 followkernel
 EOF
-            append_config_extra /mnt/newroot/etc/unitotem/config-extra.txt "$mnt/config.txt"
+            append_config_extra /mnt/newroot/usr/share/unitotem/config-extra.txt "$mnt/config.txt"
             echo "console=tty1 console=ttyS0,115200 root=LABEL=ROOT rootfstype=ext4 rootwait ro quiet unitotem.ota.bootcount=1" \
                 > "$mnt/cmdline.txt"
             sync; ota_umount_bootfs_rw "$bootfs_dev" "$mnt"
@@ -882,8 +882,8 @@ kernel=kernel8.img
 initramfs initramfs8 followkernel
 EOF
             # promote-default runs post-boot via unitotem-boot-ok on the real system, so the extra-config file is this
-            # system's own /etc/unitotem, not /mnt/newroot's.
-            append_config_extra /etc/unitotem/config-extra.txt "$mnt/config.txt"
+            # system's own /usr/share/unitotem, not /mnt/newroot's.
+            append_config_extra /usr/share/unitotem/config-extra.txt "$mnt/config.txt"
             echo "console=tty1 console=ttyS0,115200 root=LABEL=ROOT rootfstype=ext4 rootwait ro quiet" > "$mnt/cmdline.txt"
             rm -f "$mnt/tryboot.txt" "$mnt/cmdline-trial.txt" \
                   "$mnt/config.txt.unitotem-bak" "$mnt/cmdline.txt.unitotem-bak"

@@ -11,6 +11,8 @@ bad() { n=$((n+1)); fail=$((fail+1)); echo "  FAIL: $1" >&2; }
 chk() { local d="$1"; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
 installed() { awk -v p="$1" 'BEGIN{RS="";FS="\n"} $1=="Package: " p {for(i=1;i<=NF;i++) if($i=="Status: install ok installed") f=1} END{exit !f}' "$R/var/lib/dpkg/status"; }
 file_has() { grep -qE -- "$2" "$1" 2>/dev/null; }
+# Names of the installed packages that match the ERE $1
+installed_names() { awk -v re="$1" 'BEGIN{RS="";FS="\n"} { n=""; s=0; for(i=1;i<=NF;i++){ if($i ~ /^Package: /) n=substr($i,10); else if($i=="Status: install ok installed") s=1 } if(s && n ~ re) print n }' "$R/var/lib/dpkg/status"; }
 # PNG size from the IHDR chunk as WxH; nothing when the file is not a PNG.
 png_size() { python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); assert d[:8]==b"\x89PNG\r\n\x1a\n"; print("%dx%d" % struct.unpack(">II", d[16:24]))' "$1" 2>/dev/null; }
 # One GRUB menuentry block by --id: from its menuentry line to the closing brace at line start.
@@ -88,6 +90,16 @@ if [ "$ARCH" = arm64 ]; then
     chk "the rpi-eeprom unit is shipped by the package" test -f "$R/usr/lib/systemd/system/rpi-eeprom-update.service"
 fi
 
+echo "== Pi firmware extras (image-owned: /usr/share/unitotem, never the user-state tree /etc/unitotem)"
+chk "no config-extra.txt under /etc/unitotem" bash -c "[ ! -e '$R/etc/unitotem/config-extra.txt' ]"
+chk "the OTA engine never reads config-extra.txt from /etc" bash -c "! grep -q 'etc/unitotem/config-extra' '$ENG'"
+if [ "$ARCH" = arm64 ]; then
+    CX="$R/usr/share/unitotem/config-extra.txt"
+    chk "config-extra.txt ships in /usr/share/unitotem" test -s "$CX"
+    chk "config-extra.txt keeps hdmi_enable_4kp60=1 in the [pi4] section" bash -c "awk '/^\\[/{s=\$0} s==\"[pi4]\" && /^hdmi_enable_4kp60=1\$/{f=1} END{exit !f}' '$CX'"
+    chk "the OTA engine appends /usr/share/unitotem/config-extra.txt to the trial and fallback configs (4 call sites)" bash -c "[ \$(grep -c 'append_config_extra [^ ]*usr/share/unitotem/config-extra.txt' '$ENG') = 4 ]"
+fi
+
 echo "== Language and wording of the on-screen OTA text (English; 'update' by default, 'recovery' only for self-detected faults)"
 chk "engine present in the image" test -s "$ENG"
 # strings that can reach a display: status lines, the header, the idle text
@@ -115,13 +127,19 @@ chk "chpasswd uses common-password" file_has "$R/etc/pam.d/chpasswd" '^@include[
 chk "passwd uses common-password" file_has "$R/etc/pam.d/passwd" '^@include[[:space:]]+common-password'
 
 echo "== Content removed on purpose"
-for p in chromium chromium-browser chromium-common chromium-l10n build-essential gcc g++ cpp gcc-14 g++-14 cpp-14 gcc-14-for-host cpp-14-for-host; do
+for p in chromium chromium-browser chromium-common chromium-l10n build-essential gcc g++ cpp gcc-14 g++-14 cpp-14 gcc-14-for-host cpp-14-for-host dkms nvidia-kernel-open-dkms; do
     installed "$p" && bad "package $p must not be installed" || ok "package $p absent"
 done
 for p in gstreamer1.0-plugins-bad mesa-vulkan-drivers libclang1-19 tigervnc-scraping-server pocketsphinx-en-us ghostscript; do
     installed "$p" && bad "package $p must not be installed (size reduction)" || ok "package $p absent"
 done
 if [ "$ARCH" = amd64 ]; then
+    # DKMS, the kernel headers and the compiler libraries are build tools: the image is updated whole and builds nothing at runtime
+    for p in linux-headers-amd64 linux-kbuild-7.3 libc6-dev libgcc-14-dev libstdc++-14-dev linux-libc-dev; do
+        installed "$p" && bad "package $p must not be installed (build tool)" || ok "package $p absent"
+    done
+    nohdr() { [ -z "$(installed_names '^(linux-headers-|linux-kbuild-|linux-compiler-)')" ] && [ -z "$(ls -d "$R"/usr/src/linux-headers* "$R"/usr/src/nvidia* "$R"/var/lib/dkms/nvidia 2>/dev/null)" ]; }
+    chk "no kernel headers package, no linux-headers or nvidia source tree under usr/src, no DKMS module tree" nohdr
     for p in libcuda1 nvidia-vaapi-driver; do
         installed "$p" && bad "package $p must not be installed (size reduction)" || ok "package $p absent"
     done
@@ -139,7 +157,7 @@ kernel_bpo13() { pkgmatch '^linux-image-[0-9].*-amd64$' | cut -d' ' -f2 | grep -
 fw_2026() { pkgver firmware-linux-nonfree | grep -qE '^([0-9]+:)?2026'; }
 fw_misc_2026() { pkgver firmware-misc-nonfree | grep -qE '^([0-9]+:)?2026'; }
 mesa_26() { pkgver mesa-libgallium | grep -qE '^([0-9]+:)?26\.'; }
-nvidia_open_620() { pkgver nvidia-kernel-open-dkms | grep -qE '^([0-9]+:)?620\.[0-9]+\.[0-9]+-'; }   # branch 620; the exact version is the one in the package lock (lock check above)
+nvidia_open_620() { pkgver unitotem-nvidia-modules | grep -qE '^([0-9]+:)?620\.[0-9]+\.[0-9]+-'; }   # branch 620; the exact version is the one in the package lock (lock check above)
 # NVIDIA module $1 (nvidia, nvidia-drm, nvidia-modeset) built into the single kernel directory, any compression
 nvidia_mod() { local k f; one_kdir || return 1; k=$(kdirs); for f in "$k"updates/dkms/"$1".ko "$k"updates/dkms/"$1".ko.xz "$k"updates/dkms/"$1".ko.zst "$k"updates/dkms/"$1".ko.gz; do test -s "$f" && return 0; done; return 1; }
 pkg_bpo13() { pkgver "$1" | grep -q '~bpo13'; }
@@ -148,7 +166,11 @@ if [ "$ARCH" = amd64 ]; then
     chk "firmware-linux-nonfree Version starts with 2026" fw_2026
     if installed firmware-misc-nonfree; then chk "firmware-misc-nonfree Version starts with 2026" fw_misc_2026; else ok "firmware-misc-nonfree absent"; fi
     chk "mesa-libgallium Version starts with 26." mesa_26
-    chk "nvidia-kernel-open-dkms is installed from the 620 branch (NVIDIA's repository)" nvidia_open_620
+    chk "unitotem-nvidia-modules (the DKMS-built modules) is installed from the 620 branch (NVIDIA's repository)" nvidia_open_620
+    nv_modpkg() { local f; f=$(awk 'BEGIN{RS="";FS="\n"} $1=="Package: unitotem-nvidia-modules"' "$R/var/lib/dpkg/status"); printf '%s\n' "$f" | grep -q "^Provides: nvidia-kernel-open-dkms (= $(pkgver firmware-nvidia-gsp))" && printf '%s\n' "$f" | grep -q '^Conflicts: nvidia-kernel-open-dkms' && printf '%s\n' "$f" | grep -q '^Depends: .*firmware-nvidia-gsp (= '; }
+    chk "unitotem-nvidia-modules Provides nvidia-kernel-open-dkms at the firmware-nvidia-gsp version, Conflicts with it, Depends on that firmware" nv_modpkg
+    nv_owned() { grep -qE '^/lib/modules/[^/]+/updates/dkms/nvidia\.ko' "$R/var/lib/dpkg/info/unitotem-nvidia-modules.list"; }
+    chk "the NVIDIA modules are owned by unitotem-nvidia-modules (dpkg file list)" nv_owned
     chk "NVIDIA module nvidia.ko* present in lib/modules/<kver>/updates/dkms for the single kernel directory" nvidia_mod nvidia
     chk "NVIDIA module nvidia-drm.ko* present in lib/modules/<kver>/updates/dkms for the single kernel directory" nvidia_mod nvidia-drm
     chk "NVIDIA module nvidia-modeset.ko* present in lib/modules/<kver>/updates/dkms for the single kernel directory" nvidia_mod nvidia-modeset
@@ -161,8 +183,8 @@ if [ "$ARCH" = amd64 ]; then
     nv_debian550() { nv_pkgs | awk '$1 ~ /^(nvidia-driver|nvidia-kernel-dkms|nvidia-kernel-common)$/ || $2 ~ /^([0-9]+:)?550\./'; }
     l550=$(nv_debian550 | paste -sd';' -)
     if [ -z "$l550" ]; then ok "no Debian 550 NVIDIA package installed"; else bad "Debian 550 NVIDIA package installed: $l550"; fi
-    fw_gsp_same() { local a b; a=$(pkgver nvidia-kernel-open-dkms); b=$(pkgver firmware-nvidia-gsp); [ -n "$a" ] && [ "$a" = "$b" ]; }
-    chk "firmware-nvidia-gsp is installed at the nvidia-kernel-open-dkms version" fw_gsp_same
+    fw_gsp_same() { local a b; a=$(pkgver unitotem-nvidia-modules); b=$(pkgver firmware-nvidia-gsp); [ -n "$b" ] && [ "$a" = "${b}+unitotem1" ]; }
+    chk "firmware-nvidia-gsp is installed at the unitotem-nvidia-modules version" fw_gsp_same
     nv_fw() { [ -e "$R/lib/firmware/nvidia/gp106/$1" ] || [ -L "$R/lib/firmware/nvidia/gp106/$1" ]; }
     chk "firmware-nvidia-graphics is installed (nouveau firmware for Pascal and older)" installed firmware-nvidia-graphics
     chk "nouveau firmware for GP106 present (nvidia/gp106/acr/ucode_load.bin)" nv_fw acr/ucode_load.bin
@@ -225,9 +247,22 @@ for p in python3-cefpython3 python3-pyside6.qtcore python3-pyside6.qtgui python3
     installed "$p" && bad "package $p must not be installed (the viewer uses the own Qt)" || ok "package $p absent"
 done
 chk "no cefpython, libcef or Debian PySide6 files on the image" bash -c "[ ! -e '$R/usr/lib/python3/dist-packages/cefpython3' ] && [ ! -e '$R/usr/lib/python3/dist-packages/PySide6' ] && [ -z \"\$(find '$R/usr/lib' -name 'libcef.so*' -print -quit)\" ]"
-chk "apt-get check names no Qt, PySide6, shiboken, clang or CEF package (the purged compilers are the only known unmet dependencies)" bash -c "t=\$(mktemp -d) && mkdir -p \$t/lists/partial \$t/cache && out=\$(apt-get -q -s -o APT::Architecture='$ARCH' -o Dir::State::status='$R/var/lib/dpkg/status' -o Dir::State::lists=\$t/lists -o Dir::Cache=\$t/cache -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null check 2>&1); rm -r \$t; ! printf '%s\\n' \"\$out\" | grep -Eqi 'qt6|pyside|shiboken|clang|cef'"
+chk "apt-get check names no Qt, PySide6, shiboken, clang or CEF package" bash -c "t=\$(mktemp -d) && mkdir -p \$t/lists/partial \$t/cache && out=\$(apt-get -q -s -o APT::Architecture='$ARCH' -o Dir::State::status='$R/var/lib/dpkg/status' -o Dir::State::lists=\$t/lists -o Dir::Cache=\$t/cache -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=/dev/null check 2>&1); rm -r \$t; ! printf '%s\\n' \"\$out\" | grep -Eqi 'qt6|pyside|shiboken|clang|cef'"
 # A copy of the admin directory registers the image architecture as foreign when it is not the builder's own (dpkg reads `arch`): the arm64 image checked on an amd64 builder otherwise lists every package as an unknown foreign architecture.
 chk "dpkg --audit is clean (no half-installed or unconfigured package)" bash -c "t=\$(mktemp -d) && cp -a '$R/var/lib/dpkg' \$t/dpkg && { [ '$ARCH' = \"\$(dpkg --print-architecture)\" ] || printf '%s\\n' '$ARCH' > \$t/dpkg/arch; } && out=\$(dpkg --admindir=\$t/dpkg --audit 2>&1); rm -r \$t; [ -z \"\$out\" ]"
+# apt answers as on Debian: the dependency tree is consistent and a package can be installed (a one-package local index stands in for the archive; nothing is fetched).
+apt_probe() {
+    local t out rc=0; t=$(mktemp -d); mkdir -p "$t/lists/partial" "$t/cache/archives/partial" "$t/repo" "$t/etc"
+    printf 'Package: unitotem-probe\nVersion: 1\nArchitecture: all\nMaintainer: probe <probe@invalid>\nFilename: ./unitotem-probe.deb\nSize: 100\nSHA256: %064d\nDescription: probe\n' 0 > "$t/repo/Packages"
+    echo "deb [trusted=yes] file:$t/repo ./" > "$t/etc/sources.list"
+    local o=(-q -o APT::Architecture="$ARCH" -o APT::Architectures="$ARCH" -o Dir::State::status="$R/var/lib/dpkg/status" -o Dir::State::lists="$t/lists" -o Dir::Cache="$t/cache" -o Dir::Etc::sourcelist="$t/etc/sources.list" -o Dir::Etc::sourceparts=/dev/null -o Dir::Etc::preferences=/dev/null -o Dir::Etc::preferencesparts=/dev/null -o Debug::NoLocking=1 -o APT::Get::List-Cleanup=0)
+    apt-get "${o[@]}" update >/dev/null 2>&1 || rc=1
+    apt-get "${o[@]}" check >/dev/null 2>&1 || rc=1
+    out=$(apt-get "${o[@]}" -s install unitotem-probe 2>&1) || rc=1
+    printf '%s\n' "$out" | grep -q '^Inst unitotem-probe' || rc=1
+    rm -r -- "$t"; return $rc
+}
+chk "apt-get check is clean and apt-get install (simulated, one package) works: no unmet dependency (no --force-depends removal)" apt_probe
 QT="$R/usr/lib/unitotem-qt"
 chk "the viewer package depends on the own Qt packages and on no cefpython or Debian PySide6" bash -c "d=\$(awk '/^Package: unitotem-viewer\$/{f=1} f&&/^Depends:/{print; exit}' '$R/var/lib/dpkg/status'); for p in unitotem-qt6 python3-unitotem-pyside6; do case \"\$d\" in *\"\$p\"*) ;; *) exit 1;; esac; done"
 chk "every package that unitotem-qt6 and python3-unitotem-pyside6 depend on is installed" bash -c "for k in unitotem-qt6 python3-unitotem-pyside6; do awk -v p=\"\$k\" 'BEGIN{RS=\"\";FS=\"\\n\"} \$1==\"Package: \" p {for(i=1;i<=NF;i++) if(\$i ~ /^Depends:/) print substr(\$i,10)}' '$R/var/lib/dpkg/status'; done | tr ',' '\n' | sed 's/^ *//; s/ .*//' | sort -u | while read -r d; do [ -z \"\$d\" ] || awk -v p=\"\$d\" 'BEGIN{RS=\"\";FS=\"\\n\"} \$1==\"Package: \" p {for(i=1;i<=NF;i++) if(\$i==\"Status: install ok installed\") f=1} END{exit !f}' '$R/var/lib/dpkg/status' || { echo missing \"\$d\" >&2; exit 1; }; done"

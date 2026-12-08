@@ -182,6 +182,40 @@ nvidia_module_present() {
     ls "${ROOTFS}"/lib/modules/"$1"/updates/dkms/nvidia.ko* >/dev/null 2>&1
 }
 
+# package_nvidia_modules KVER NVVER OUT.deb: the modules DKMS built for kernel KVER as the binary package unitotem-nvidia-modules (the
+# mechanism of `dkms mkbmdeb`: a binary module package, built with dpkg-deb). Version NVVER+unitotem1 (a local version for the package lock).
+# It Provides/Replaces/Conflicts nvidia-kernel-open-dkms at NVVER, so the packages that depend on that name stay satisfied and the two never
+# own the same files. The DKMS package, its sources and the kernel headers are purged afterwards (see "Remove what the shipped system does not need").
+package_nvidia_modules() {
+    local kver="$1" nvver="$2" out="$3" d mods kb
+    mods="lib/modules/${kver}/updates/dkms"
+    d=$(mktemp -d)
+    mkdir -p "$d/DEBIAN" "$d/$mods"
+    cp -a "${ROOTFS}/${mods}/." "$d/$mods/"
+    kb=$(du -sk "$d/lib" | cut -f1)
+    cat > "$d/DEBIAN/control" << CTRL
+Package: unitotem-nvidia-modules
+Version: ${nvver}+unitotem1
+Architecture: amd64
+Maintainer: UniTotem <info@unitotem.invalid>
+Installed-Size: ${kb}
+Section: kernel
+Priority: optional
+Depends: kmod, firmware-nvidia-gsp (= ${nvver})
+Provides: nvidia-kernel-open-dkms (= ${nvver})
+Conflicts: nvidia-kernel-open-dkms
+Replaces: nvidia-kernel-open-dkms
+Description: NVIDIA open kernel modules built for the kernel of this image
+ The modules of nvidia-kernel-open-dkms ${nvver} that DKMS built for ${kver} during the image build,
+ signed with the key of that build. The image is updated as a whole: nothing rebuilds them on the device.
+CTRL
+    printf '#!/bin/sh\nset -e\n[ "$1" != configure ] || depmod -a %s || true\n' "$kver" > "$d/DEBIAN/postinst"
+    printf '#!/bin/sh\nset -e\n[ "$1" != remove ] || depmod -a %s || true\n' "$kver" > "$d/DEBIAN/postrm"
+    chmod 755 "$d/DEBIAN/postinst" "$d/DEBIAN/postrm"
+    dpkg-deb --root-owner-group -Zxz -b "$d" "$out" >/dev/null
+    rm -rf -- "$d"
+}
+
 if [ "$ARCH" = "amd64" ]; then
     # Kernel and firmware come from trixie-backports (pinned in 97-unitotem-backports).
     # linux-headers-amd64 provides the headers for the NVIDIA DKMS build below and
@@ -343,8 +377,8 @@ if [ "$ARCH" = "amd64" ]; then
         || { echo "ERROR: the NVIDIA module was not built for ${KVER}" >&2; exit 1; }
     echo "NVIDIA module built for ${KVER}"
 
-    # linux-headers and the DKMS toolchain are not purged here: they let DKMS rebuild
-    # the module after an in-place kernel upgrade through `unitotem-maintenance enter`.
+    # linux-headers, DKMS and the compilers stay until the removal step below, which replaces the built modules by the package
+    # unitotem-nvidia-modules and purges the build tools with apt (no unmet dependency is left behind).
 
 elif [ "$ARCH" = "arm64" ]; then
     # No VAAPI on arm64 (VideoCore has none): hardware decode goes through V4L2 mem2mem (/dev/video10 for H.264,
@@ -494,18 +528,32 @@ if [ "$ARCH" = "arm64" ]; then
     rootfs_dpkg_query -W -f='${Status}' unitotem-manager | grep -q 'ok installed' \
         || { echo "ERROR: removing Chromium/compilers also removed unitotem-manager" >&2; exit 1; }
 else
-    # dkms depends on the compilers, so apt would remove them and dkms's prerm would delete the
-    # built NVIDIA module. dpkg --force-depends removes only the compilers.
-    # gcc-14-for-host and cpp-14-for-host: the kernel headers (7.2) depend on them.
-    REMOVE=$(purge_list build-essential gcc g++ cpp gcc-14 g++-14 cpp-14 gcc-14-for-host cpp-14-for-host \
+    # The image is updated as a whole and nothing builds at runtime: DKMS, the NVIDIA module sources, the kernel headers and the compilers
+    # have no function on a device. The built modules move into the package unitotem-nvidia-modules first (the prerm of
+    # nvidia-kernel-open-dkms runs `dkms remove`, which deletes them), then everything is purged with apt, so `apt-get check` stays clean and
+    # `apt-get install` works as on Debian (dpkg --force-depends purges left linux-headers and nvidia-kernel-open-dkms with unmet dependencies).
+    KVER=$(rootfs_kver)
+    NVVER=$(rootfs_dpkg_query -W -f='${Version}' nvidia-kernel-open-dkms)
+    package_nvidia_modules "$KVER" "$NVVER" "${ROOTFS}/tmp/unitotem-nvidia-modules.deb"
+    [ ! -e "${ROOTFS}/var/lib/dkms/mok.pub" ] || cp -p "${ROOTFS}/var/lib/dkms/mok.pub" "${ROOTFS}/tmp/mok.pub"
+    # dpkg-query exits 1 for a pattern that matches nothing: the status of the pipeline is not used
+    BUILD_TOOLS=$( { rootfs_dpkg_query -W -f='${Package} ${Status}\n' 'linux-headers-*' 'linux-kbuild-*' 'linux-compiler-*' 2>/dev/null || true; } | awk '$NF=="installed" {print $1}')
+    REMOVE=$(purge_list dkms nvidia-kernel-open-dkms build-essential gcc g++ cpp gcc-14 g++-14 cpp-14 gcc-14-for-host cpp-14-for-host \
                         gcc-x86-64-linux-gnu g++-x86-64-linux-gnu cpp-x86-64-linux-gnu \
                         gcc-14-x86-64-linux-gnu g++-14-x86-64-linux-gnu cpp-14-x86-64-linux-gnu)
-    echo ">>> removing (amd64, dpkg --force-depends): $(echo $REMOVE)"
+    REMOVE="$(echo $BUILD_TOOLS $REMOVE)"
+    echo ">>> removing (amd64, apt purge --auto-remove): $REMOVE"
     # shellcheck disable=SC2086
-    [ -z "$REMOVE" ] || rootfs_dpkg --force-depends --purge $REMOVE
-    KVER=$(rootfs_kver)
+    { rootfs_apt -s purge --auto-remove $REMOVE 2>&1 | grep -E '^(Purg|E:)' | sed 's/^/    dry-run: /'; } || true
+    # shellcheck disable=SC2086
+    rootfs_apt purge -y --auto-remove $REMOVE
+    rootfs_apt install -y --no-install-recommends /tmp/unitotem-nvidia-modules.deb
+    [ ! -e "${ROOTFS}/tmp/mok.pub" ] || { mkdir -p "${ROOTFS}/var/lib/dkms"; cp -p "${ROOTFS}/tmp/mok.pub" "${ROOTFS}/var/lib/dkms/mok.pub"; }
+    rm -f "${ROOTFS}/tmp/mok.pub" "${ROOTFS}/tmp/unitotem-nvidia-modules.deb"
     nvidia_module_present "$KVER" \
-        || { echo "ERROR: the NVIDIA module disappeared when removing the compilers" >&2; exit 1; }
+        || { echo "ERROR: the NVIDIA module disappeared when removing the build tools" >&2; exit 1; }
+    rootfs_dpkg_query -W -f='${Status}' unitotem-manager | grep -q 'ok installed' \
+        || { echo "ERROR: removing the build tools also removed unitotem-manager" >&2; exit 1; }
 fi
 if [ "$ARCH" = "amd64" ]; then
     KVER=$(rootfs_kver)
@@ -536,6 +584,8 @@ for pkg in mesa-libgallium libllvm19 libneatvnc0 libavcodec61; do
         || { [ "$pkg" = libneatvnc0 ] && rootfs_dpkg_query -W -f='${Status}' libneatvnc1 2>/dev/null | grep -q 'ok installed'; } \
         || { echo "ERROR: $pkg disappeared with the removal of unused libraries" >&2; exit 1; }
 done
+# Every removal above leaves the dependency tree consistent: `apt-get check` (and so `apt-get install`) works on the device.
+rootfs_apt check || { echo "ERROR: apt-get check reports unmet dependencies after the removals (see above)" >&2; exit 1; }
 echo ">>> installed size of / after removal: $(du -sxm "${ROOTFS}" | cut -f1) MiB"
 
 if [ "$NATIVE_BUILD" = 1 ]; then

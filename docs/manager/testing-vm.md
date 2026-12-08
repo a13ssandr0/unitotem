@@ -75,6 +75,6 @@ Paths: relative to `unitotem-manager/`
 
 Package build: [packaging.md](packaging.md); Qt build: `tools/qt-build/`.
 - Compare VM stacks with `grim` over ssh: a native Qt window after a scene change appears partly redrawn in the virtio scanout, so `virsh screenshot` cannot be used for it.
-- The image's `apt` is in a force-depends state (the compilers purged: `apt-get check` reports `linux-headers` and the NVIDIA DKMS package): install packages with `apt-get download` and `dpkg -i`.
+- Since 2026.12~dev16 `apt-get install` works on the image (no force-depends state): the previous images (up to dev15) needed `apt-get download` and `dpkg -i`.
 - To reach the Welcome page in a VM: `gpasswd -d admin sudo` plus an empty default playlist, then restart the manager (a restart with a playlist shows the playlist).
 - A throwaway VM needs `bus=pcie.0,addr=0x12` on the `virtio-net-pci` device, or it collides with virtio-vga on slot 1. Fetch an image over ssh with at most 6 parallel streams (33 hit the sshd limits).

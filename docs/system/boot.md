@@ -12,7 +12,7 @@ Boot chain of UniTotem devices: bootloader (GRUB on PC, Raspberry Pi firmware on
 | `unitotem/files/grub-ab-entries` | `/etc/grub.d/10_unitotem_ab`: slot, recover and `ota-recovery` entries, boot picture drawing, `fallback` list |
 | `unitotem/files/grub-ota-entry` | `/etc/grub.d/45_unitotem_ota`: single-root recovery entry |
 | `unitotem/files/config.txt` | Pi firmware config (`[all]`, `[pi3]`, `[pi4]`, `[pi5]`) |
-| `unitotem/files/config-extra.txt` | dtoverlay/dtparam/framebuffer lines; `/etc/unitotem/config-extra.txt`, appended to Pi trial and fallback configs |
+| `unitotem/files/config-extra.txt` | dtoverlay/dtparam/framebuffer lines; `/usr/share/unitotem/config-extra.txt`, appended to Pi trial and fallback configs |
 | `unitotem/files/plymouthd.conf` | `Theme=unitotem`, `ShowDelay=0`, `DeviceTimeout=8` |
 | `unitotem/files/unitotem-boot-orientation` | `/usr/sbin/unitotem-boot-orientation`: `video=` orientation tokens |
 | `unitotem/files/ota-init-premount` | initramfs init-premount `zz-unitotem-ota` |
