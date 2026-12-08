@@ -39,6 +39,7 @@
 - Web UI: pdf.js, simple-keyboard and the viewer-page entries removed; the manager no longer serves the idle and PDF pages.
 - Native viewer: A/V sync measured: the player aligns beep and flash to 0.04 ms across codecs and containers (video leads the audio clock by one frame, no drift over 62 s); about 97 ms audio latency end to end on HDMI.
 - Viewer (native): format matrix on Pi 3, Pi 4, Pi 5 and amd64 (86 media files, 34 images; `docs/manager/format-matrix.md`): every video codec plays, HEVC in hardware on a Pi 4 and Pi 5; upload check rules from the matrix (`media_limits.py`, no codec refused); tools `decode-bench/make-matrix.sh` and `make-images.sh`.
+- Image 2026.12~dev15 (CEF removed) built, verified (326 and 300 checks) and shipped to the test devices: ROOT_A smaller by 390 MiB (amd64) and 529 MiB (arm64); `verify-image` checks `apt-get check` and `dpkg --audit` correctly for a foreign-architecture image.
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.
