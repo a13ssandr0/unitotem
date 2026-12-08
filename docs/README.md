@@ -30,6 +30,7 @@ Component documentation of the UniTotem repository. System docs describe the ima
 - [layout-and-ticker.md](manager/layout-and-ticker.md): window layouts and the RSS ticker.
 - [viewer.md](manager/viewer.md): fullscreen Qt windows, Qt splash, compositor units, on-screen keyboard, protocol.
 - [native-viewer.md](manager/native-viewer.md): design, decisions and measurements of the native Qt viewer.
+- [format-matrix.md](manager/format-matrix.md): video, audio and image formats per board with the native viewer, recommended formats, comparison with the retired viewer.
 - [webui.md](manager/webui.md): Vue web UI, websocket client, pages, API groups.
 - [security.md](manager/security.md): accounts, capabilities, sessions, tokens.
 - [remote.md](manager/remote.md): pairing and mutual-TLS link between server and client nodes.
