@@ -404,6 +404,7 @@ chk "emergency mode reboots instead of waiting forever" file_has "$R/etc/systemd
 chk "rescue mode reboots instead of waiting forever" file_has "$R/etc/systemd/system/rescue.service.d/unitotem.conf" 'reboot'
 chk "persistent-paths service installed" test -x "$R/usr/sbin/unitotem-persist-paths"
 chk "the browser profile (cookies, logins) is persisted on DATA, shared by both slots" grep -q "^persist browser  /var/lib/unitotem/browser  700 root" "$R/usr/sbin/unitotem-persist-paths"
+chk "the native viewer profile (cookies, logins) is persisted on DATA, shared by both slots" grep -q "^persist browser-qt /var/lib/unitotem/browser-qt 700 root" "$R/usr/sbin/unitotem-persist-paths"
 chk "boot-ok service enabled" test -L "$R/etc/systemd/system/multi-user.target.wants/unitotem-boot-ok.service"
 chk "boot-entry service enabled and installed" bash -c "test -L $R/etc/systemd/system/multi-user.target.wants/unitotem-boot-entry.service && test -x $R/usr/sbin/unitotem-boot-entry"
 chk "slot titles read the version file" test -s "$R/usr/share/unitotem/grub-version"

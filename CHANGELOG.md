@@ -42,6 +42,9 @@
 - Image 2026.12~dev15 (CEF removed) built, verified (326 and 300 checks) and shipped to the test devices: ROOT_A smaller by 390 MiB (amd64) and 529 MiB (arm64); `verify-image` checks `apt-get check` and `dpkg --audit` correctly for a foreign-architecture image.
 - Image 2026.12~dev16: apt works on the amd64 image (DKMS, kernel headers and compilers purged with apt, NVIDIA modules in `unitotem-nvidia-modules`; -284 MiB installed, xz 1320 MiB); `verify-image` proves `apt-get check` and an install with a local index on both architectures.
 - System: the Pi firmware extras moved from `/etc/unitotem/config-extra.txt` to `/usr/share/unitotem/config-extra.txt` (image-owned); the update drops a legacy copy. Shipped to the test devices.
+- Viewer: the web profile is a disk profile (it was off-the-record and kept nothing) and persists across A/B updates (`browser-qt` in `unitotem-persist-paths`, checked by `verify-image`).
+- Manager: first access converges from any state: `/setup` adopts an existing non-system account (password policy checked first, groups `sudo` and `users`, login shell, idempotent; an interrupted run is completed by the next); a device updated from a version with another account model is no longer locked out.
+- Rule: development-time bugs are fixed with idempotent, state-robust phases, with no migration code for development-era states (CLAUDE.md).
 - Viewer: the native Qt viewer is the default (`viewer_backend` defaults to `native`; `cef` still selects the CEF viewer).
 - Viewer (CEF): a web page that fails to load is retried (1 s doubling to 30 s, at once on `online`); the keyboard hides after 60 s without input; the keyboard button docks into the ticker bar when it would cover it.
 - Viewer (native): web view retries HTTP 5xx/408/429 (1-30 s, Retry-After honoured), other 4xx (60/120/300 s) and blank pages, with +-15 % jitter on every delay.

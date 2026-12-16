@@ -44,6 +44,7 @@ Developer machines, devices, credentials and procedures: `CLAUDE.local.md` (not 
 - Assume the worst user: validate, clamp, rate-limit.
 - Strings, codes and enums of an external system are ported from its source or docs, never guessed.
 - Prefer native interfaces and existing libraries (systemd via D-Bus/sd_notify, never `systemctl` subprocesses in product code); events over polling.
+- Idempotent phases, no development-era migrations (user, 2026-12-16): when a bug shows up during development, fix it so that every phase, above all the crucial ones (first access, update/import of user state, profile, boot), is idempotent and robust to whatever state it finds, without weakening security; do not add code whose only purpose is to migrate states that existed only during development (no one-off migrations, no legacy-state converters kept in the product). Prefer a create-or-adopt step that converges from any state over a separate migration path.
 - Tests stay honest: never weaken a check to make a build pass.
 - Image-owned files never under `/etc/unitotem` (A/B updates import that tree as user state): use `/usr/share/unitotem*`.
 - The manager service runs as root (never `User=`), listens on 80 (redirect) and 443 only (ports never change), and stays running after tests.

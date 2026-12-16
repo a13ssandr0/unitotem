@@ -41,7 +41,7 @@ Viewer start (`run_gui`):
 - Import of the native viewer fails or its scene is missing: `ready('no viewer')`, returns False before any display check.
 - No socket: `ready('no display')`, polls every 5 s until a display appears or shutdown.
 - `NativeViewerApp.__init__`: `QT_QPA_PLATFORM=wayland`, QtWebEngine initialised before the application object (`native/platform.py`, `native/webengine.py`), one splash per output painted before return (3 s max), `stop_boot_splash()`, `ready('first frame on screen')`.
-- Web profile `/var/lib/unitotem/browser-qt` (persistent), cache `/var/cache/unitotem-qt-web`; the node language goes into the engine's `Accept-Language` through `cdp.py`.
+- Web profile `/var/lib/unitotem/browser-qt` (a disk profile, `setOffTheRecord(False)`: without it the profile is off-the-record and keeps no login; persisted on DATA across A/B updates by `unitotem-persist-paths`), cache `/var/cache/unitotem-qt-web`; the node language goes into the engine's `Accept-Language` through `cdp.py`.
 - One window per real screen; zero screens is valid; `quitOnLastWindowClosed=False`. The windows follow the screens as they are plugged and unplugged.
 - WebSocket client to `wss://localhost:<port_secure>/remote`, `instance_id=local-webview`, retry every 3 s. `WebviewInfo` sent on connect and on every screen or window change (debounced 100 ms).
 - DevTools (`cdp.py`, asyncio thread) attaches to the page targets through the remote debugging port of the engine (loopback, 9223) once the first web pane has told its port; it injects the focus, activity, no-print, no-drop, cursor and frame-cookie scripts into every frame of a page (`PAGE_SCRIPTS`) and auto-attaches iframes.

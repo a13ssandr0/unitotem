@@ -218,3 +218,5 @@ Measured 2026-11-16 (`/sys/block/*/stat` sectors written, 60 s samples; idle kio
 - `tools/release/test_make_flash_image.sh` (privileged Docker, loop devices inside the container only; 77 checks): arm64 image is DOS (type, label-id, start, size, bootable, bytes), `layout_mbr` completes it to four primaries, amd64 stays GPT: 30 checks.
 - `tools/release/test_first_boot_layout_dos.sh` (privileged Docker, 50 checks): DOS layout, power cuts, legacy `da`/`db` types, GPT path.
 - `tools/release/test_first_boot_layout.sh IMG [uefi|bios|both]`: boots a built image in QEMU on a 20 GiB disk and checks ROOT_B (blank, then cloned with cause `first-boot`), DATA, the mount and `slot_sound` (`repair` finds the other slot sound) over ssh.
+- `browser-qt` (`/var/lib/unitotem/browser-qt`, 0700 root): QtWebEngine profile of the native viewer (cookies, Local Storage, cache), persisted on DATA across A/B updates (`unitotem-persist-paths`). It is a disk profile (`setOffTheRecord(False)`): a profile created without a storage name is off-the-record and keeps nothing.
+

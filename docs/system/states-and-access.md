@@ -84,3 +84,5 @@ The initrd of the card carries the engine of the repository (appended cpio archi
 - `/run/unitotem-overlay.status` after `switch_root`.
 - The `Closed` login recovery by a boot-partition key on every board.
 - Pi 3 / Zero 2 trial: `deploy` arms `rpi-tryboot` on them (`PI3` forces `TRYBOOT_CAPABLE=1`), but their firmware has no tryboot and `unitotem-update` refuses the slot-switch commands there. Not verified on hardware.
+- `/setup` makes the given account the first administrator and closes the first-access window, converging from any state: a missing account is created; an existing account (not root, uid >= 1000, not yet a web administrator) gets the new password (policy checked before any change), the groups `sudo` and `users` and a login shell; root and system accounts (uid < 1000) are refused; repeating the step gives the same result and an interrupted run is finished by the next one. An account in `sudo` but not in `users` is not a web administrator, so the setup stays open and adopts it.
+
