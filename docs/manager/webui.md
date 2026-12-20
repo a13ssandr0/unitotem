@@ -29,7 +29,7 @@ Pages (`webui/src/pages/`):
 | `NotFound.vue`, `empty_page.vue` | catch-all | 404, placeholder |
 | `settings/audio.vue` | `/settings/audio` | default output, per-device volume and mute |
 | `settings/display.vue` | `/settings/display` | one button per output, Identify, resolution and refresh rate (keep or revert), Reset, orientation, flip, `ScreenControl`, `TouchMapping` |
-| `settings/remote.vue` | `/settings/remote` | server or client role, clients, pairing, adoption, leave or forget |
+| `settings/remote.vue` | `/settings/remote` | server or client role, clients, pairing, adoption, leave or forget; fingerprints shown as 7 words (`components/FingerprintWords.vue`, hex in the tooltip) |
 | `settings/users.vue` | `/settings/users` | accounts, permissions, add, password and delete dialogs with `PasswordChecklist`, login page user list switch, Certificates card (`allow_insecure_certs`) |
 | `settings/timers.vue` | `/settings/timers` | scheduled jobs (shutdown, reboot, suspend, screen on/off) |
 | `settings/network.vue` | `/settings/network` | hostname, devices, saved connections, Wi-Fi scan and connect |
@@ -53,6 +53,7 @@ Progress and call-outs: `ProgressLine` is the one linear indicator (Material Des
 - Reads: `api.X.Y.on(cb, {init})` or `api.X.Y.use({pick, initial})`. The server pushes state, pages never poll.
 - Writes: `api.X.Y.z(args)` is fire-and-forget; the page updates when the server pushes the new state.
 - Permissions: `/api/schema` loaded at mount; `canCall(path, user)` hides menus and controls; the server checks every call.
+- Pairing: every certificate fingerprint (own, clients, requests, server, adoption dialog) is shown as `fingerprint_words` joined by spaces; the colon-separated hex is the `title` tooltip. The adoption dialog shows the probed device's words under "Check these words on the device" and sends the hex `fingerprint` to `adopt`.
 - Errors: a reply with an `error` key goes to the snackbar (every error, and console) in `base.vue`. Page listeners (`.on`) never get it; it is emitted as the window event `unitotem:api-error` (`detail` = the reply, `target` = the failed command). Pages reset their state with `onApiError(target, cb)` (network, updates, remote).
 - Reconnect: the socket reopens after 0.5 s, doubling up to 3 s while the server does not answer (reset on open). The overlay "Reconnecting..." shows only after 2 s without a connection; the app bar border changes at once. Close reason `Not Authenticated` reloads (goes to login).
 - Notifications: bell and pop-ups show `Notifications/list`. A click runs the default action if any, marks read, opens `link` if it is a same-origin path.

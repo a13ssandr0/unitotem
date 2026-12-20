@@ -7,7 +7,8 @@ Paths: relative to unitotem-manager/
 ## Files
 
 - `manager/utils/remote/service.py`: `RemoteService` (singleton `service`): lifecycle, role changes, pair/adopt/unpair/leave, notifications, UI state push, file-cache sync.
-- `manager/utils/remote/identity.py`: node certificate and key (ECDSA P-256), fingerprints, `node_id`, pair check.
+- `manager/utils/remote/identity.py`: node certificate and key (ECDSA P-256), fingerprints, `fingerprint_words`, `node_id`, pair check.
+- `manager/utils/remote/eff_large_wordlist.txt` (+ `.LICENSE`): the word list of the fingerprint phrase; shipped with `utils/` by `debian/rules`.
 - `manager/utils/remote/tls.py`: `server_context` / `client_context` (TLS 1.3, pinned certs, no CA, no hostname check).
 - `manager/utils/remote/pairing.py`: validation (`parse_hello`, `clean_*`), `PairRequests`, `RateLimiter`, `call()` (HTTP client to other nodes).
 - `manager/utils/remote/discovery.py`: mDNS `Announcer` and `Browser`, `parse_announcement`.
@@ -21,7 +22,7 @@ Paths: relative to unitotem-manager/
 - `manager/routers/pairing.py`: `/remote/hello`, `/remote/adopt`, `/remote/pair-request` (web port).
 - `manager/routers/websocket/remote.py`: `/remote` viewer websocket (loopback only); includes the pairing router.
 - `manager/main.py`: starts and stops `service`, creates identity if `remote.json` is missing, serves the cache folder.
-- `manager/tests/test_remote_*.py`: 8 files.
+- `manager/tests/test_remote_*.py`: 9 files.
 
 ## How it works
 
@@ -53,6 +54,7 @@ Paths: relative to unitotem-manager/
 - Window settings that travel (`bundle.WINDOW_FIELDS`, keyed `<viewer>|<screen>`): `audio_outputs`, `keyboards`, `orientations`, `flips`, `screensavers`, `refreshes`, `languages`, `modes`. `modes` (confirmed output mode) is validated as `OutputMode` on arrival. A viewer that leaves takes the same fields with it (`WebviewManager.drop_viewer_settings`).
 - File cache: the server computes per client viewer the files of its assigned playlists (panes included) and sends `kind: cache` transfers with a `keep` list. The client sends `cache-have` ({name: sha256}) on connect and after each transfer. Server debounce 1.5 s. Files live beside uploads, served by `UploadedFiles`.
 - Viewers: remote viewers are registered in `WebviewManager` with ip, port, hostname. The local viewer id is `local-webview`. A paired client's local viewer is detached from its scheduler (`viewer_gone`). A paired client starts its local viewer at boot like any node with a screen (`utils/ready.viewer_will_start`; only `--no_gui` or a missing viewer package skip it; READY is the viewer's first frame, which ends the boot splash). The viewer registers on the loopback `/remote` websocket; the client keeps its `WebviewInfo` (`uplink.last_info`) and sends it to the server when the link connects, or at once if it is already connected, so the server learns the windows in either order and then sends their content (`Show`) over the link, relayed to the viewer.
+- Fingerprint words (`identity.fingerprint_words(fp, count=7)`): the human comparison format. Algorithm: `n` = first 12 bytes (96 bits) of the SHA-256 digest as a big-endian integer; word `i` = `list[n % 7776]`, then `n //= 7776`, repeated `count` times (least significant digit first). `list` = the EFF Long Wordlist, 7776 words, index = line order of `eff_large_wordlist.txt` (one word per line, lower-case `a-z` and `-`). 7 words = 7776^7 = 2^90.5 phrases (12.92 bits per word; the 96-bit prefix is reduced modulo that): matching a chosen phrase with a forged certificate takes about 2^90 attempts. Fixed vector: SHA-256 of `unitotem-test-vector` = `1bf899b9895eaa5b48c3ef4b102894b8ae322ff4be06dae53615c21fa63c63de` -> `dimple fridge unmixable passable grab daily approve`. Input: plain or colon-separated hex, 64 digits, else `ValueError`. The list is checked on load (7776 unique words, charset) and by a test against its SHA-256 (`6d557f0693958fb5e650b68b5bee585eb82cf4da32965505c789e924743bc522`; the original EFF file with dice numbers: `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`, identical to the copy in the `diceware` project). The words are display only: pinning, `expect_fingerprint` and every comparison use the full SHA-256 fingerprint. Why this format: Debian and Ubuntu show host keys as `SHA256:` base64 (`ssh-keygen -lv` adds randomart), GnuPG as 4-hex groups, ZRTP and the DNSSEC root key ceremony use the PGP word list (256 words, 8 bits each, even/odd position lists); short phrases of dictionary words are the established way to read a fingerprint aloud and compare it by eye. A 7776-word list gives more bits per word than 256, so 7 words are enough, and the words are common English.
 - UI: `service.state()` is pushed to admins (`Settings/Remote/mode`) on every `changed()`. Notifications: `remote.start`, `remote.pair-requests`, `remote.client-offline.<id>`, `remote.server`.
 
 ## Interfaces
@@ -73,9 +75,9 @@ Errors: 400 not a JSON object, 409 `PairingError` (`detail` = message), 413 body
 
 Link (`wss://host:port_link/remote`): headers `hostname`, `port`. Close codes: 4403 unpaired/unknown or disabled, 4409 replaced. Control messages (`link:`): `transfer-begin`, `transfer-want`, `file-begin`, `file-end`, `transfer-commit`, `transfer-done`, `transfer-error`, `transfer-abort`, `cache-have`, `leave-request`, `leave-refused`, `unpaired`.
 
-WS API `Settings/Remote/<method>` (admin): `mode`, `key_status`, `become_client`, `become_server`, `probe(host, port=443)`, `adopt(host, port, fingerprint)`, `approve_request(client_id)`, `reject_request(client_id)`, `unpair_client(client_id, force=false)`, `request_pairing(server_ip, server_port=443)`, `cancel_pairing`, `leave_server`, `forget_server`, `set_client_enabled(client_id, enabled)`. `PairingError` returns `{error}`.
+WS API `Settings/Remote/<method>` (admin): `mode`, `key_status`, `become_client`, `become_server`, `probe(host, port=443)` (answer: `host`, `port`, `name`, `node_id`, `fingerprint`, `fingerprint_words`, `role`, `adoptable`), `adopt(host, port, fingerprint)`, `approve_request(client_id)`, `reject_request(client_id)`, `unpair_client(client_id, force=false)`, `request_pairing(server_ip, server_port=443)`, `cancel_pairing`, `leave_server`, `forget_server`, `set_client_enabled(client_id, enabled)`. `PairingError` returns `{error}`.
 
-State pushed as `mode`: `role`, `name`, `node_id`, `fingerprint`, `link_port`, `discovery`, `clients[]`, `discovered[]`, `requests[]`, `server{ip, port, name, fingerprint, state, error}`, `pairing{ip, name, fingerprint}`, `notice`, `migrating`. Uplink `state`: `idle | connecting | connected | rejected | unreachable`.
+State pushed as `mode`: `role`, `name`, `node_id`, `fingerprint`, `fingerprint_words`, `link_port`, `discovery`, `clients[]` (with `fingerprint`, `fingerprint_words`), `discovered[]`, `requests[]` (same), `server{ip, port, name, fingerprint, fingerprint_words, state, error}`, `pairing{ip, name, fingerprint, fingerprint_words}`, `notice`, `migrating`. Uplink `state`: `idle | connecting | connected | rejected | unreachable`.
 
 Limits: HTTP body 16 KiB; certificate PEM 8 KiB; link message 2 MiB; chunk 512 KiB; files 5000; playlists 500; windows 64; file size 1 TiB; transfer silence timeout 120 s; pair requests 16 total, 3 per IP, TTL 600 s; discovery 64 found, names 64 chars, resolve 3 s; HTTP client timeout 10 s; disk margin 256 MiB; stale staging removed after 24 h.
 
@@ -83,7 +85,7 @@ Discovery needs `python3-zeroconf`; without it `AVAILABLE` is false and only man
 
 ## Rules and gotchas
 
-- Trust = certificate fingerprint. The admin confirms the fingerprint from `probe`; the client page shows the same one. HTTP calls to unpaired devices skip verification by design (`ssl=False`).
+- Trust = certificate fingerprint. The admin confirms the words from `probe` (`fingerprint_words`); the client page shows the same words. `fingerprint` (colon-separated hex) stays in the API and as the tooltip. HTTP calls to unpaired devices skip verification by design (`ssl=False`).
 - An unpaired client accepts adoption from anyone. A paired node is never adopted by a request alone.
 - Pairing addresses must be non-loopback, non-multicast IPv4 (`clean_host`): a node cannot pair with itself on localhost.
 - Peer input is never trusted: strict parsing, bounded sizes, `fullmatch` on ids and digests. File names: no `/`, `\`, NUL, or leading `.`.
@@ -107,4 +109,4 @@ Discovery needs `python3-zeroconf`; without it `AVAILABLE` is false and only man
 ## Tests
 
 - `pytest manager/tests/test_remote_*.py` from the repository root.
-- Files: `test_remote_model`, `_pairing`, `_tls`, `_discovery`, `_link`, `_transfer`, `_filecache`, `_windows` (93 test functions).
+- Files: `test_remote_model`, `_pairing`, `_tls`, `_discovery`, `_link`, `_transfer`, `_filecache`, `_windows` (`test_remote_fingerprint_words`: vector, algorithm, collisions over 1000 digests, list integrity, invalid input).

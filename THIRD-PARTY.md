@@ -66,6 +66,7 @@ last row's packages.
 | Chromium `chrome://gpu` (`info_view.ts`) | Data tables (feature labels and status colors) ported | `manager/utils/system/gpu.py`, `webui/src/pages/settings/display.vue` | BSD-3-Clause | The Chromium Authors | https://chromium.googlesource.com/chromium/src/+/main/content/browser/resources/gpu/info_view.ts |
 | python-fastapi-login | Repackaged unmodified as a .deb and installed in the image | `unitotem-manager/packaging/python-fastapi-login/` | MIT | 2019-2024 Max Rausch-Dupont | https://github.com/MushroomMaula/fastapi_login |
 | python-sdbus-networkmanager | Repackaged unmodified as a .deb and installed in the image | `unitotem-manager/packaging/python-sdbus-networkmanager/` | LGPL-2.1-or-later | 2020-2024 igo95862 | https://github.com/igo95862/python-sdbus |
+| EFF Long Wordlist (`eff_large_wordlist.txt`, 2016-07-18, 7776 words) | Data: the dice numbers removed, one word per line in the original order (original sha256 `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`); the pairing fingerprint is shown as words | `manager/utils/remote/eff_large_wordlist.txt`, `manager/utils/remote/eff_large_wordlist.LICENSE` | CC BY 3.0 US (https://creativecommons.org/licenses/by/3.0/us/) | Electronic Frontier Foundation | https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases |
 | 404 page image | Own work, not third-party | `manager/resources/404.png` | GPL-3.0 (project) | Alessandro Campolo | - |
 
 The Stack Overflow snippets are user contributions licensed under CC BY-SA
