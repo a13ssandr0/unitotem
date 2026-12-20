@@ -440,7 +440,7 @@ recovery_from_image() {
     local kname=recovery-vmlinuz prefix=unitotem/
     [ "$arch" = arm64 ] && { kname=recovery8.img; prefix=""; }
     local iname=recovery-initrd.img
-    local tb_rel tb list m_k m_i m_s name exp act hk hi
+    local tb_rel tb list m_k m_i m_s name exp act
     tb_rel=$(awk -F= '/^UNITOTEM_PART_LABEL=(EFI|FIRMWARE)/{f=1} f&&/^UNITOTEM_PART_STREAM_FILE=/{print $2; exit}' \
         "${parts}/parts.manifest" 2>/dev/null) || tb_rel=""
     tb="${parts}/${tb_rel}"
@@ -1025,7 +1025,7 @@ post_deploy_probe() {
 # to it. Enter at the name leaves the account to the setup page. Without a terminal nothing is asked.
 ADMIN_NAME="" ADMIN_PW="" ADMIN_COPY_KEY=0
 ask_admin() {
-    local tty_in pw2 a have_tty=0
+    local tty_in pw2 have_tty=0
     if [ -r /dev/tty ] && { : < /dev/tty; } 2>/dev/null; then tty_in=/dev/tty; have_tty=1; fi
     if [ -n "$OPT_ADMIN" ]; then
         ADMIN_NAME=$OPT_ADMIN ADMIN_COPY_KEY=$OPT_COPY_KEY

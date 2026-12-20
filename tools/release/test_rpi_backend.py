@@ -6,7 +6,7 @@ serves the result. What it does NOT prove: that the Pi firmware honours os_prefi
 
   python3 tools/release/test_rpi_backend.py
 """
-import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, threading, time
+import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))

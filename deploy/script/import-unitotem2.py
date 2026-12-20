@@ -27,7 +27,6 @@ import struct
 import sys
 import time
 import urllib.parse
-import uuid as uuidlib
 
 log = logging.getLogger('import-unitotem2')
 

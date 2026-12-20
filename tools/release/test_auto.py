@@ -4,7 +4,7 @@ backend runs on a fake FAT directory, the server and the download are replaced b
 
   python3 tools/release/test_auto.py
 """
-import argparse, datetime, importlib.machinery, importlib.util, json, os, sys, tempfile, time
+import argparse, datetime, importlib.machinery, importlib.util, os, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))

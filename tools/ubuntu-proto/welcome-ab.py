@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """A/B of the first-boot welcome page: baseline, animation removed, gradient moved to a compositor-only transform.
 For every phase: rAF cadence inside the page, CPU% of the display path processes, raster and pipeline counts of the browser trace."""
-import asyncio, json, os, sys, time, urllib.request, collections
+import asyncio, json, sys, collections
 sys.path.insert(0, '/var/tmp')
 import importlib.util
 spec = importlib.util.spec_from_file_location('wp', '/var/tmp/prof.py')

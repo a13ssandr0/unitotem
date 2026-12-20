@@ -114,7 +114,6 @@ def merge_identity(base, cur, log=None):
     base_uids = {r[2] for r in bp}
     base_gnames = {r[0] for r in bg}
     base_gids = {r[2] for r in bg}
-    sh_base = {r[0]: r for r in bs}
     sh_cur = {r[0]: r for r in cs}
 
     # ---- passwd / shadow

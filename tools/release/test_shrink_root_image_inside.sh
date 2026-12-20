@@ -80,7 +80,6 @@ glast()  { sgdisk -i "$2" "$1" 2>/dev/null | sed -n 's/^Last sector: \([0-9]*\).
 gname()  { sgdisk -i "$2" "$1" 2>/dev/null | sed -n "s/^Partition name: '\(.*\)'$/\1/p"; }
 gcode()  { sgdisk -i "$2" "$1" 2>/dev/null | sed -n 's/^Partition GUID code: \([0-9A-Fa-f-]*\).*/\1/p'; }
 filesize() { stat -c %s "$1"; }
-hash_file() { sha256sum "$1" | cut -c1-64; }
 
 # populate DEV: a filesystem with a random payload and a small tree (the byte-compare target)
 populate() {

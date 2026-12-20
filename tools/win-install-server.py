@@ -15,12 +15,10 @@ import re
 import secrets
 import shlex
 import signal
-import shutil
 import socket
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import zipfile
@@ -246,7 +244,6 @@ def parse_inventory(data):
         })
     matches = [d for d in disks if d['number'] == system_disk]
     _req(len(matches) == 1 and matches[0]['system'], 'system_disk does not name a system disk')
-    sysd = matches[0]
     return {
         'machine': machine,
         'hostname': hostname,

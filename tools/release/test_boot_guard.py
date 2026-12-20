@@ -6,7 +6,7 @@ the health check is a stub and the clock is a fake one (the 180 s health wait ru
 
   python3 tools/release/test_boot_guard.py
 """
-import argparse, importlib.machinery, importlib.util, os, subprocess, sys, tempfile, time
+import argparse, importlib.machinery, importlib.util, os, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))

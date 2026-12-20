@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Graphics profile of the kiosk pages through DevTools (loopback 9223): rAF cadence per window, running animations, layer and
 paint counters, browser trace (compositor, GPU, raster) and the CPU of the processes, for DURATION seconds. Output: JSON on stdout."""
-import asyncio, json, os, subprocess, sys, time, urllib.request, collections
+import asyncio, json, os, subprocess, time, urllib.request, collections
 import websockets
 
 DURATION = int(os.environ.get('DURATION', '10'))

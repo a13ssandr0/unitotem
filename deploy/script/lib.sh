@@ -19,34 +19,6 @@ require_cmd() {
     [ ${#missing[@]} -eq 0 ] || die "Missing commands on the host: ${missing[*]}"
 }
 
-# Partition device name: /dev/sda -> /dev/sda1 ; /dev/nvme0n1|/dev/mmcblk0 -> ...p1
-pdev() {
-    local disk="$1" num="$2"
-    if [[ "$disk" =~ (nvme|mmcblk) ]]; then
-        echo "${disk}p${num}"
-    else
-        echo "${disk}${num}"
-    fi
-}
-
-# Parse a size like "12G", "512M", "838415552" (bytes, optional truncate/parted unit suffix) into bytes.
-size_to_bytes() {
-    local s="$1" num unit
-    if [[ "$s" =~ ^([0-9]+)([KMGTkmgt]?)$ ]]; then
-        num="${BASH_REMATCH[1]}"
-        unit="${BASH_REMATCH[2]^^}"
-        case "$unit" in
-            K) echo $((num * 1024)) ;;
-            M) echo $((num * 1024 * 1024)) ;;
-            G) echo $((num * 1024 * 1024 * 1024)) ;;
-            T) echo $((num * 1024 * 1024 * 1024 * 1024)) ;;
-            *) echo "$num" ;;
-        esac
-    else
-        die "Unrecognised size: $s"
-    fi
-}
-
 bytes_human() {
     local b=$1
     awk -v b="$b" 'BEGIN {

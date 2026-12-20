@@ -31,7 +31,6 @@ reexec_as_root() {
     exec sudo env "${vars[@]}" "${BASH}" "$@"
 }
 [ "$(id -u)" = 0 ] || reexec_as_root "${BASH_SOURCE[0]}" "$@"
-ARCH=arm64
 IMAGE="" TREE="" ENGINE="${HERE}/ota-engine.sh" ENGINE_SET=0 OUT="./unitotem-preboot-arm64.img" SIZE_MIB=128 XZ=1
 DEFAULT_TREE="${HERE}/../../build/arm64/boot-tree"
 die() { echo "$1" >&2; exit 1; }

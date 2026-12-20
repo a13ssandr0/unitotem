@@ -74,7 +74,6 @@ qemu_start() {
     fi
     systemd-run --user --unit="$unit" --collect timeout 3600 qemu-system-x86_64 "${args[@]}" >/dev/null 2>&1
 }
-unit_active() { systemctl --user is-active --quiet "$1"; }
 # wait_until SECONDS CMD...: bounded wait (at most 600 s); status of the last try
 wait_until() {
     local limit=$1; shift; local end

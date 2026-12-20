@@ -159,12 +159,6 @@ check_root_readonly() {
     e2fsck -fn "$dev" >/dev/null 2>&1
 }
 
-run_e2fsck() {
-    local rc=0
-    e2fsck -fy "$1" || rc=$?
-    [ "$rc" -lt 4 ] || fail "e2fsck found uncorrected errors on $1 (rc=$rc)"
-}
-
 resolve_disk() {
     local path="$1" tries=0 resolved
     while [ ! -e "$path" ] && [ "$tries" -lt 30 ]; do
@@ -251,7 +245,7 @@ need() { [ -n "${ARG[$1]:-}" ] || fail "--$1 required"; }
 # ---------------------------------------------------------------------------
 cmd_probe() {
     parse_args "$@"
-    local disk="" root_dev root_puuid data_dev fw_dev
+    local disk="" root_dev data_dev fw_dev
 
     if [ -n "${ARG[disk]:-}" ]; then
         disk=$(resolve_disk "${ARG[disk]}")
@@ -1501,18 +1495,6 @@ fallback_auth_setup() {
 }
 
 # ---------------------------------------------------------------------------
-# serve-fallback: the automatic-recovery / manual-arm entry point. Brings up networking, starts dropbear
-# (ephemeral host key generated at every start, since a baked-in key would be shared by every image) and blocks,
-# showing a whiptail screen with reachability info. Every path into OTA mode ends up here.
-# ---------------------------------------------------------------------------
-CONSOLE_TERM_FOR() {
-    case "$1" in
-        ttyS*|ttyAMA*) echo vt220 ;;
-        *) echo linux ;;
-    esac
-}
-
-# ---------------------------------------------------------------------------
 # On-screen status. Subcommands are separate processes over SSH, so none can own the display: they publish phase
 # and progress to files under /run and serve-fallback redraws a whiptail gauge from them.
 # The gauge goes to /dev/tty1, not /dev/console (with console=ttyS0 last, /dev/console is the serial port).
@@ -1586,7 +1568,6 @@ ota_ui_start() {
             --backtitle 'UniTotem OTA' --gauge '$placeholder' $OTA_DIALOG_ROWS $OTA_DIALOG_COLS 0 < '$OTA_UI_FIFO'" \
         < /dev/tty1 > /dev/tty1 2>/dev/null &
     ( ota_ui_feed > "$OTA_UI_FIFO" ) &
-    OTA_UI_PID=$!
 }
 
 configure_one_iface() {
@@ -1872,6 +1853,11 @@ ota_art() {
     return 0
 }
 
+# ---------------------------------------------------------------------------
+# serve-fallback: the automatic-recovery / manual-arm entry point. Brings up networking, starts dropbear
+# (ephemeral host key generated at every start, since a baked-in key would be shared by every image) and blocks,
+# showing a whiptail screen with reachability info. Every path into OTA mode ends up here.
+# ---------------------------------------------------------------------------
 cmd_serve_fallback() {
     parse_args "$@"
     # The screen is the progress dialog: kernel messages only for emergencies, and this process's own stdout/stderr go to

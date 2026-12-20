@@ -145,9 +145,6 @@ rootfs_dpkg() {
 rootfs_dpkg_query() {
     if [ "$NATIVE_BUILD" = 1 ]; then dpkg-query --admindir="${ROOTFS}/var/lib/dpkg" "$@"; else chroot "${ROOTFS}" dpkg-query "$@"; fi
 }
-rootfs_dpkg_statoverride() {
-    if [ "$NATIVE_BUILD" = 1 ]; then dpkg-statoverride --root="${ROOTFS}" "$@"; else chroot "${ROOTFS}" dpkg-statoverride "$@"; fi
-}
 
 mount_chroot() {
     mount -t proc    proc          "${ROOTFS}/proc"     2>/dev/null || true

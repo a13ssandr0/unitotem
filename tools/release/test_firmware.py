@@ -11,7 +11,7 @@ is redirected to the temp dir through the UNITOTEM_FW_* variables. Nothing under
   python3 tools/release/test_firmware.py
 """
 import contextlib, errno, fcntl, glob, gzip, importlib.util, importlib.machinery, io, json, os, shutil, struct
-import subprocess, sys, tarfile, tempfile, time, urllib.request, hashlib
+import subprocess, sys, tarfile, tempfile, urllib.request, hashlib
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 SRC = os.path.join(ROOT, "unitotem", "files", "unitotem-firmware")
@@ -1203,7 +1203,6 @@ def system_check(lab):
 
 
 def test_system_source(lab_dir, keyring):
-    NEWFW = {n: f"firmware {n} 2026-11".encode() * 7 for n in F.FW_NAMES}
     # update available: FAT holds an older release and the older EEPROM; no network is touched
     lab = Lab(os.path.join(lab_dir, "sys-upd"), keyring=keyring, installed_ts=TS_OLD)
     lab.fat(old_fat())

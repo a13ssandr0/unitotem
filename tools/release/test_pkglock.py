@@ -3,7 +3,7 @@
 
   python3 tools/release/test_pkglock.py
 """
-import importlib.util, os, subprocess, sys, tempfile
+import importlib.util, os, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
