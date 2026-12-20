@@ -606,12 +606,27 @@ Describe 'GRUB4DOS boot entry, files and undo' {
         Mock Invoke-Native { $script:calls.Add($Arguments -join ' '); if ($Arguments[0] -eq '/create') { return , @('The entry was successfully created: {0A1B2C3D-1111-2222-3333-444455556666}.') }; return , @() }
         $g = New-BcdBootsector 'C'
         $g | Should -Be '{0A1B2C3D-1111-2222-3333-444455556666}'
-        $script:calls[0] | Should -Be '/create /d UniTotem OTA /application bootsector'
+        $script:calls | Should -Contain '/create /d UniTotem OTA /application bootsector'
         $script:calls | Should -Contain '/set {0A1B2C3D-1111-2222-3333-444455556666} device partition=C:'
         $script:calls | Should -Contain ('/set {0A1B2C3D-1111-2222-3333-444455556666} path \grldr.mbr')
         $script:calls | Should -Contain '/displayorder {0A1B2C3D-1111-2222-3333-444455556666} /addlast'
         $script:calls | Should -Contain '/bootsequence {0A1B2C3D-1111-2222-3333-444455556666}'
         ($script:calls -join "`n") | Should -Not -Match 'g2'
+    }
+    It 'removes the entries of earlier runs before it creates the new one' {
+        $script:calls = New-Object System.Collections.Generic.List[string]
+        $enum = @('Windows Boot Loader', '-------', 'identifier              {11111111-aaaa-bbbb-cccc-000000000001}', 'description             UniTotem OTA', '', 'Windows Boot Loader', '-------', 'identifier              {22222222-aaaa-bbbb-cccc-000000000002}', 'description             Windows 10', '', 'Firmware Application', '-------', 'identifier              {33333333-aaaa-bbbb-cccc-000000000003}', 'description             UniTotem OTA')
+        Mock Invoke-Native {
+            $script:calls.Add($Arguments -join ' ')
+            if ($Arguments[0] -eq '/enum') { return , $enum }
+            if ($Arguments[0] -eq '/create') { return , @('The entry was successfully created: {0A1B2C3D-1111-2222-3333-444455556666}.') }
+            return , @()
+        }
+        $null = New-BcdBootsector 'C'
+        $script:calls | Should -Contain '/delete {11111111-aaaa-bbbb-cccc-000000000001} /f'
+        $script:calls | Should -Contain '/delete {33333333-aaaa-bbbb-cccc-000000000003} /f'
+        $script:calls | Should -Not -Contain '/delete {22222222-aaaa-bbbb-cccc-000000000002} /f'
+        $script:calls.IndexOf('/delete {11111111-aaaa-bbbb-cccc-000000000001} /f') | Should -BeLessThan $script:calls.IndexOf('/create /d UniTotem OTA /application bootsector')
     }
     It 'copies grldr.mbr, grldr, menu.lst, kernel and initrd, verified, and records them' {
         $menu = "default 0`ntitle UniTotem OTA`n"
@@ -623,14 +638,15 @@ Describe 'GRUB4DOS boot entry, files and undo' {
         [IO.File]::ReadAllText((Join-Path $script:root 'menu.lst')) | Should -Be $menu
         foreach ($f in $files) { (Get-FileHash $f.Path -Algorithm SHA256).Hash.ToLower() | Should -Be $f.Sha256 }
     }
-    It 'refuses to overwrite a menu.lst that is not ours' {
-        Set-Content (Join-Path $script:root 'menu.lst') 'title Someone else' 
-        $script:Opt.Remote = $true
-        try {
-            { Install-GrubFourDosFiles $script:pd $script:sums ($script:root + [IO.Path]::DirectorySeparatorChar) (Join-Path $script:root 'unitotem') "default 0`n" } | Should -Throw ('UNITOTEM_EXIT:' + $Script:Exit.Unsupported)
-        } finally { $script:Opt.Remote = $false }
-        Test-Path (Join-Path $script:root 'grldr') | Should -BeFalse
-        Get-Content (Join-Path $script:root 'menu.lst') | Should -Be 'title Someone else'
+    It 'overwrites a menu.lst with other content and keeps one that is already as expected' {
+        Set-Content (Join-Path $script:root 'menu.lst') 'title Someone else'
+        $kdir = Join-Path $script:root 'unitotem'
+        $files = Install-GrubFourDosFiles $script:pd $script:sums ($script:root + [IO.Path]::DirectorySeparatorChar) $kdir "default 0`n"
+        $files.Count | Should -Be 5
+        [IO.File]::ReadAllText((Join-Path $script:root 'menu.lst')) | Should -Be "default 0`n"
+        $t = (Get-Item (Join-Path $kdir 'vmlinuz')).LastWriteTimeUtc
+        $null = Install-GrubFourDosFiles $script:pd $script:sums ($script:root + [IO.Path]::DirectorySeparatorChar) $kdir "default 0`n"
+        (Get-Item (Join-Path $kdir 'vmlinuz')).LastWriteTimeUtc | Should -Be $t
     }
     It 'undo removes only our files and keeps a changed one' {
         $kdir = Join-Path $script:root 'unitotem'

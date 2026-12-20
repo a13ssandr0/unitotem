@@ -5,6 +5,8 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Deploy: `remote-deploy.sh deploy` needs no root and no sudo; the image is split by `image-slice.py` into sparse per-partition files in tmpfs (no loop device, no mount; labels with `blkid -p`, boot FAT with `mtools`); `write-sd.sh` and `make-preboot-image.sh` read the image the same way. Measured on the dev16 amd64 image: open 9-11 s; a Windows-started deploy to a legacy-BIOS PC took about 4 minutes.
+- Windows installer: every run removes the earlier `UniTotem OTA` boot entries (BIOS and UEFI) before it creates one; files already at the target are kept when identical and overwritten otherwise.
 - Windows installer: server default payload is `deploy/amd64/unitotem-windows-installer.zip`; sizes refreshed for the 73.9 MB recovery initrd (new partition 256 MiB); QEMU/SeaBIOS rehearsal of the whole BIOS chain with the payload, per-PC key and a Windows-like MBR disk (`tools/release/test_win_chain_bios.sh`, 5 checks).
 - Web UI: the app bar shows the progress bar down to 600 px; only below that a ring, next to the toolbar icons.
 - Screens: monitor brightness per output (DDC/CI VCP 10 or `/sys/class/backlight`), percent slider in Monitor control, coalesced writes, wanted value stored, backed up and re-applied after wake and start.
@@ -66,6 +68,8 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Web UI: public `/favicon.ico` (the icon restored from history, `webui/public/`); a path that names a file is a 404 before the session check instead of a redirect to the login.
+- Updates: the notification of a finished slot copy reads `Slot A copied to slot B successfully`, with no text.
 - Boot: the viewer no longer shows the ring alone for a moment before the wordmark: the boot page reports its first frame only after its web font is loaded (and preloads it).
 - Editing the fit, background, zoom, pinch setting or address of the asset on screen shows it again at once (it waited for the next showing); test `test_asset_view_refresh.py`.
 - Tools: `tools/qt-build` builds Qt 6.12.1, QtWebEngine 6.140 (Chromium 140, proprietary codecs) and PySide6 6.12.1 as `unitotem-qt6` and `python3-unitotem-pyside6` under `/usr/lib/unitotem-qt` (amd64 and arm64 cross build done; measured on a Pi 3 and Pi 4).

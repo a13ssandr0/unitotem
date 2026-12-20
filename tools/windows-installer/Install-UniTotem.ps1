@@ -721,6 +721,20 @@ function Find-OtaBcdEntries {
     return $found
 }
 
+# Entry out of the display order and the one-shot value, then the entry itself (BIOS and firmware forms).
+function Remove-BcdEntry {
+    param([string]$Guid)
+    foreach ($a in @(@('/displayorder', $Guid, '/remove'), @('/deletevalue', '{bootmgr}', 'bootsequence'), @('/set', '{fwbootmgr}', 'displayorder', $Guid, '/remove'), @('/deletevalue', '{fwbootmgr}', 'bootsequence'), @('/delete', $Guid, '/f'))) {
+        try { Invoke-Native 'bcdedit.exe' $a | Out-Null } catch { Write-Log ('bcd step: ' + $_.Exception.Message) }
+    }
+    Say ('bcd entry removed guid=' + $Guid)
+}
+
+# An earlier run leaves its boot entry behind: every entry with our description goes before a new one is made.
+function Remove-OldOtaEntries {
+    foreach ($g in (Find-OtaBcdEntries)) { Remove-BcdEntry $g }
+}
+
 $Script:UndoPath = '[A-Z]:\\(grldr\.mbr|grldr|menu\.lst|unitotem\\(vmlinuz|initrd\.img))'
 
 # Removes the files recorded in the state when they still have the recorded hash; others are kept and logged. The
@@ -760,13 +774,7 @@ function Invoke-Undo {
     Show-Plan @{ Undo = $true; Mode = $mode }
     if ($Script:Opt.WhatIf) { Say 'dry run changes=none'; Write-Status 'dry-run' 0 'plan printed'; return }
     if (-not $Script:Opt.Unattended -and -not (Read-Word 'Type UNDO to continue' 'UNDO')) { Stop-Script 'not confirmed' 0 }
-    foreach ($g in $guids) {
-        # Entry out of the display order and the one-shot value, then the entry itself (BIOS and firmware forms).
-        foreach ($a in @(@('/displayorder', $g, '/remove'), @('/deletevalue', '{bootmgr}', 'bootsequence'), @('/set', '{fwbootmgr}', 'displayorder', $g, '/remove'), @('/deletevalue', '{fwbootmgr}', 'bootsequence'), @('/delete', $g, '/f'))) {
-            try { Invoke-Native 'bcdedit.exe' $a | Out-Null } catch { Write-Log ('undo step: ' + $_.Exception.Message) }
-        }
-        Say ('bcd entry removed guid=' + $g)
-    }
+    foreach ($g in $guids) { Remove-BcdEntry $g }
     if ($null -eq $st) {
         Say 'files kept reason=no_state' 'WARNING'
     } elseif ([string]$st.Mode -ceq 'bios') {
@@ -862,6 +870,7 @@ function Invoke-Install {
         Test-HashOf (Join-Path $kdir 'unitotem-vmlinuz') $sums['vmlinuz']
         Test-HashOf (Join-Path $kdir 'unitotem-initrd.img') $sums['initrd.img']
 
+        Remove-OldOtaEntries
         $o = Invoke-Native 'bcdedit.exe' @('/copy', '{bootmgr}', '/d', $Script:EntryName)
         $guid = Get-BcdGuid $o
         if ($null -eq $guid) { throw 'bcdedit returned no entry id' }
@@ -875,7 +884,7 @@ function Invoke-Install {
 }
 
 # GRUB4DOS files: grldr.mbr, grldr and menu.lst at the root of the boot partition, kernel and initrd in the unitotem
-# folder. Refuses to overwrite a file that is not ours; verifies every copy; returns the recorded files for Undo.
+# folder. A file already there with the expected content is kept, any other is overwritten; verifies every copy; returns the recorded files for Undo.
 function Install-GrubFourDosFiles {
     param([string]$PayloadDir, $Sums, [string]$Root, [string]$KernelDir, [string]$MenuText)
     $menuBytes = (New-Object Text.UTF8Encoding($false)).GetBytes($MenuText)
@@ -886,13 +895,9 @@ function Install-GrubFourDosFiles {
         @{ Path = (Join-Path $Root $Script:BiosMenu); Src = $null; Hash = $menuHash },
         @{ Path = (Join-Path $KernelDir 'vmlinuz'); Src = (Join-Path $PayloadDir 'vmlinuz'); Hash = $Sums['vmlinuz'] },
         @{ Path = (Join-Path $KernelDir 'initrd.img'); Src = (Join-Path $PayloadDir 'initrd.img'); Hash = $Sums['initrd.img'] })
-    foreach ($t in $targets) {
-        if ((Test-Path -LiteralPath $t.Path) -and (Get-FileHash -LiteralPath $t.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $t.Hash) {
-            Stop-Script ('file exists and is not ours path=' + $t.Path + ' changes=none') $Script:Exit.Unsupported
-        }
-    }
     New-Item -ItemType Directory -Path $KernelDir -Force | Out-Null
     foreach ($t in $targets) {
+        if ((Test-Path -LiteralPath $t.Path) -and (Get-FileHash -LiteralPath $t.Path -Algorithm SHA256).Hash.ToLowerInvariant() -eq $t.Hash) { continue }
         if ($t.Src) { Copy-Item -LiteralPath $t.Src -Destination $t.Path -Force } else { [IO.File]::WriteAllBytes($t.Path, $menuBytes) }
     }
     $files = @()
@@ -903,6 +908,7 @@ function Install-GrubFourDosFiles {
 # BCD boot-sector entry for grldr.mbr (the GRUB4DOS recipe); returns the entry id. Boots once on the next restart.
 function New-BcdBootsector {
     param([string]$Letter)
+    Remove-OldOtaEntries
     $o = Invoke-Native 'bcdedit.exe' @('/create', '/d', $Script:EntryName, '/application', 'bootsector')
     $guid = Get-BcdGuid $o
     if ($null -eq $guid) { throw 'bcdedit returned no entry id' }
