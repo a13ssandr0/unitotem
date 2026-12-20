@@ -68,6 +68,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Web UI: the Files card lists each playlist once per file (a playlist using a file in two assets showed its name twice).
 - Screens: brightness on hybrid laptops: an ACPI video backlight that names a GPU (not a connector) is assigned to the only internal panel (eDP, LVDS, DSI) of that GPU; before, two such devices left the panel without a brightness control.
 - Native viewer: a paired client starts its local viewer at boot; the viewer start depended on the pairing (a term written for the retired CEF viewer), so a client that rebooted while paired stayed on the boot splash for ever.
 - Web UI: Info page card "Video decoding": hardware decoders (codecs) of every DRM render node from libva (ctypes, cached), each with an `Active` or `Off` chip for the GPU's power state before the probe; new Display API method `video_decoders`; the Graphics card is unchanged.
