@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-DEFAULT_PAYLOAD = os.path.join(REPO, 'work', 'windows-installer', 'unitotem-windows-installer.zip')
+DEFAULT_PAYLOAD = os.path.join(REPO, 'deploy', 'amd64', 'unitotem-windows-installer.zip')
 TEMPLATE = os.path.join(HERE, 'windows-installer', 'bootstrap.ps1.tmpl')
 
 ZIP_DIR = 'unitotem-windows-installer/'

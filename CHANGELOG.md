@@ -5,6 +5,7 @@
 ### unitotem-system (since 2022-11-01)
 
 #### System
+- Windows installer: server default payload is `deploy/amd64/unitotem-windows-installer.zip`; sizes refreshed for the 73.9 MB recovery initrd (new partition 256 MiB); QEMU/SeaBIOS rehearsal of the whole BIOS chain with the payload, per-PC key and a Windows-like MBR disk (`tools/release/test_win_chain_bios.sh`, 5 checks).
 - Web UI: the app bar shows the progress bar down to 600 px; only below that a ring, next to the toolbar icons.
 - Screens: monitor brightness per output (DDC/CI VCP 10 or `/sys/class/backlight`), percent slider in Monitor control, coalesced writes, wanted value stored, backed up and re-applied after wake and start.
 - Debs: `unitotem-viewer` ships the keyboard layouts and depends on the PDF stack (PyGObject, cairo, Poppler); the own PySide6 is put first on `sys.path` for the native viewer.

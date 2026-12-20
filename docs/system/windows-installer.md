@@ -90,9 +90,9 @@ Zip content: `Install-UniTotem.ps1`, `README.txt`, `payload/` (`vmlinuz`, `initr
 
 The bootloader needs kernel + initrd readable by GRUB, so not on the BitLocker-encrypted `C:`. Decision from the free space of the **unencrypted boot partition** (ESP / active partition): it is used when payload + 16 MiB margin fit; BitLocker, `C:` and the partition table are then not touched. Otherwise `C:` is shrunk online (`Resize-Partition`, works with BitLocker on), a FAT32 partition labelled `UNITOTEMOTA` is created and BitLocker is turned off **on that new empty partition only** (`manage-bde -off`, fallback `Disable-BitLocker`; Windows 11 24H2 encrypts new partitions by itself). `C:` is never decrypted. Recovery keys are never read, printed or saved. Decryption waits are bounded (`-DecryptTimeoutMinutes`, default 240) and resumable by running the script again.
 
-Measured (current image, 2026-11-08 build): kernel 14.3 MB + initrd 225.6 MB + signed chain 4.6 MB. The initrd is the limit: a typical 100 MB ESP (61.6 MiB free in the lab) does not fit, so the new-partition path is the usual outcome; a 260-512 MB ESP or System Reserved with 250 MB free uses the boot partition. New partition size (`Get-PartitionBytes`): payload + 64 MiB rounded up to 16 MiB, at least 256 MiB. For the current payload of 244.5 MB (14.3 + 225.6 + 4.6 MB): 304 MiB. Label: computed from the constants of `Install-UniTotem.ps1`, not measured on Windows.
+Measured (image 2026.12~dev16, 2026-12-08): kernel 14.5 MB + initrd 73.9 MB + signed chain 4.6 MB = 93.0 MB (88.7 MiB), zip 90 MB. A typical 100 MB ESP (61.6 MiB free in the lab) still does not fit (payload + 16 MiB margin = 105 MiB), so the new-partition path stays the usual outcome for it; a 260-512 MB ESP or System Reserved with 150 MB free uses the boot partition. New partition size (`Get-PartitionBytes`): payload + 64 MiB rounded up to 16 MiB, at least 256 MiB: 256 MiB for the current payload (computed from the constants of `Install-UniTotem.ps1`, not measured on Windows).
 
-Initrd size (measured by unpacking the image's recovery initrd: 435.6 MB unpacked, 892 modules 55.6 MB, firmware 291 MiB of which nvidia 155, amdgpu 88, brcm 11, i915 10): an initrd without GPU, Wi-Fi/Bluetooth and sensor-hub firmware repacks to about 88 MB (zstd) and fits most ESPs; also without unused modules, hwdb and fonts about 67 MB. `tools/build-windows-installer.sh --initrd FILE` ships such a variant; producing it is a change to `unitotem/stage1-recovery-initrd.sh`. The same measurement found wired-NIC firmware missing from the image (bnx2/bnx2x, qed, netronome, rtl8157/8159 USB NICs, xhci-pci-renesas).
+Initrd size: the amd64 recovery initrd is built without the plymouth hook (no GPU firmware) and is limited to 100 MiB, see [boot.md](boot.md#recovery-initrd-size-amd64). `tools/build-windows-installer.sh --initrd FILE` can ship another one. Wired-NIC firmware missing from the image (measured on the earlier 225 MB initrd, not re-measured): bnx2, qed, netronome, rtl8157/8159 USB NICs, xhci-pci-renesas.
 
 ### UEFI
 
@@ -164,7 +164,7 @@ After the install has started there is no way back.
 
 ## Limits (decisions open for the user)
 
-- ESP size against the initrd: the recovery initrd (225.6 MB) does not fit a typical 100 MB ESP. Then the boot files go to a new FAT32 partition from a shrunk `C:`. A 260-512 MB ESP with 250 MB free uses the boot partition. A smaller initrd: see Initrd size above.
+- ESP size against the initrd: the payload (93.0 MB) does not fit a typical 100 MB ESP with 61.6 MiB free. Then the boot files go to a new FAT32 partition from a shrunk `C:`. A 260-512 MB ESP with 150 MB free uses the boot partition.
 - Wi-Fi-only PCs are unsupported: the environment has no Wi-Fi driver and needs wired DHCP.
 - BitLocker: `C:` is shrunk and kept encrypted; only the new empty partition is decrypted (`manage-bde -off`). Recovery keys are never read, printed or saved.
 - Firmware that ignores `BootNext`, or whose `db` lacks the Microsoft UEFI CA, starts Windows again with nothing changed.
@@ -175,6 +175,8 @@ After the install has started there is no way back.
 - `docker run --rm -v "$PWD/tools/windows-installer:/t:ro" mcr.microsoft.com/powershell:lts-ubuntu-22.04 pwsh -c 'Install-Module Pester -Scope CurrentUser -Force -SkipPublisherCheck; Invoke-Pester /t/Install-UniTotem.Tests.ps1'`: 88 tests (`It` blocks): parse check, validators, size math, plan building, token/grub rendering, Windows on ARM refusal, a mocked unattended dry run. No Windows cmdlet runs.
 - `python3 -I tools/release/test_win_install_server.py`: 96 tests of the server (bootstrap, payload hash and ranges, inventory validation, one y/n question with yes/no in any case, `-y`, approval binding, per-PC and `--authorized-key` key handling, state persistence and restart, Unicode log transport, prompt redraw on a pseudo-terminal, status rate limit). Protocol run with the real zip: bootstrap parsed by PowerShell 7.4 (0 errors), `Send-Json`, `Wait-Approval`, `Get-RemotePayload` (240 MB, hash verified, extracted, key included) against the live server from a container.
 - Not verified on Windows: every real call (`bcdedit`, `mountvol`, Storage cmdlets, `manage-bde`, BitLocker CIM); bootmgr loading `grldr.mbr` (emulated proof only, see GRUB4DOS above); firmware behaviour of `BootNext`; Safe Mode behaviour; the ARM64 refusal on a real ARM64 PC (the tests check the strings only); the 304 MiB partition size (computed, not measured).
+
+- QEMU rehearsal of the whole BIOS chain (`tools/release/test_win_chain_bios.sh`, 2026-12-20, image 2026.12~dev16): payload initrd 73.9 MB, per-PC key login, deploy exit 0, disk boots to the first-access page, 5/5. The 2026-11-11 laptop run stopped after the restart on images of that date (build 61 without `sort` in the initramfs, build 62 ROOT_B fill); the Windows side was not the cause.
 
 ## Single PC per session
 
