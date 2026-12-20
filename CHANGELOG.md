@@ -68,6 +68,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Screens: brightness on hybrid laptops: an ACPI video backlight that names a GPU (not a connector) is assigned to the only internal panel (eDP, LVDS, DSI) of that GPU; before, two such devices left the panel without a brightness control.
 - Native viewer: a paired client starts its local viewer at boot; the viewer start depended on the pairing (a term written for the retired CEF viewer), so a client that rebooted while paired stayed on the boot splash for ever.
 - Web UI: Info page card "Video decoding": hardware decoders (codecs) of every DRM render node from libva (ctypes, cached; a runtime-suspended GPU that does not drive the screen is never opened, it shows `Powered off`); new Display API method `video_decoders`; the Graphics card is unchanged.
 - Native viewer: on a PC with several render nodes the manager tells Qt Multimedia which kernel driver drives the screen (`UNITOTEM_VAAPI_KERNEL_DRIVER`, sysfs only), and the Qt build (patch 0004, `unitotem-qt6` and `python3-unitotem-pyside6` 6.12.1-1~unitotem6) opens the VA-API node of that GPU instead of the first one; a hybrid laptop with a dead second GPU showed a black screen during video because FFmpeg took the first render node.
