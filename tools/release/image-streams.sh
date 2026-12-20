@@ -2,10 +2,9 @@
 # Test fixture for the loopback harness of the OTA engine (work/loopback-test): the descriptor of an image and one stream file per partition
 # in a directory, the shape the harness feeds to the engine's restore-part. The deploy itself reads the image in place and writes nothing
 # (deploy/script/image-lib.sh).
-#   tools/release/image-streams.sh IMAGE OUTDIR [ARCH]      (root)
+#   tools/release/image-streams.sh IMAGE OUTDIR [ARCH]
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-[ "$(id -u)" = 0 ] || { echo "must run as root" >&2; exit 1; }
 [ $# -ge 2 ] || { echo "usage: $0 IMAGE OUTDIR [ARCH]" >&2; exit 1; }
 IMAGE=$1 OUT=$2 ARCH=${3:-amd64}
 source "${DIR}/deploy/script/image-lib.sh"

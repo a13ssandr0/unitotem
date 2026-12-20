@@ -65,12 +65,10 @@ if [ -n "$IMAGE" ]; then
     # the FIRMWARE partition of the image: its top-level files are the input of the boot tree
     image_open "$IMAGE" || die "cannot open $IMAGE"
     # FIRMWARE found by its filesystem label (p1 of the arm64 image, MBR; the table kind does not matter)
-    FWNODE=""; for n in 1 2; do d=$(image_node "$n") && [ "$(blkid -s LABEL -o value "$d")" = FIRMWARE ] && FWNODE=$d && break; done
+    FWNODE=""; for n in 1 2; do d=$(image_node "$n") && [ "$(blkid -p -s LABEL -o value "$d")" = FIRMWARE ] && FWNODE=$d && break; done
     [ -n "$FWNODE" ] || die "the image has no FIRMWARE partition"
-    SRC="$WORK/src"; mkdir -p "$SRC" "$WORK/fwsrc"; mount -t vfat -o ro "$FWNODE" "$SRC"
-    find "$SRC" -mindepth 1 -maxdepth 1 -type f -exec cp -- {} "$WORK/fwsrc/" \;
-    LEVEL=$(sed -n 's/^# unitotem-recovery-level: //p' "$SRC/recovery.sha256" | head -n 1)
-    umount "$SRC"
+    mkdir -p "$WORK/fwsrc"; mcopy -n -i "$FWNODE" '::*' "$WORK/fwsrc/" >/dev/null 2>&1 || true   # top-level files only
+    LEVEL=$(sed -n 's/^# unitotem-recovery-level: //p' "$WORK/fwsrc/recovery.sha256" | head -n 1)
     image_close
     [ -s "$WORK/fwsrc/recovery8.img" ] && [ -s "$WORK/fwsrc/recovery-initrd.img" ] \
         || die "the image has no recovery8.img and recovery-initrd.img on its boot partition"

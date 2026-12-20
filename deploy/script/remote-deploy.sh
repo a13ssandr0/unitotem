@@ -3,9 +3,7 @@
 # sshd, then dropbear on port 2222 in the fallback initramfs, see ota_ssh() in lib.sh); bulk partition data goes
 # over a separate netcat connection (serve_file_once/wait_port_bound in lib.sh), never through SSH. The partitions are read
 # straight from the disk image (deploy/<arch>/unitotem-<date>-<arch>.img.xz, the A/B image of the architecture): see image-lib.sh.
-# The script
-# runs as root for deploy (loop device, mount): started as a user it asks sudo and runs again with the same environment and directory;
-# probe, changes, disarm and --help need no root.
+# The script needs no root: the image is split in tmpfs by user-space tools (image-lib.sh) and the target is reached over ssh.
 #
 # Usage and the rules of the login: --help and docs/system/deploy-and-recovery.md.
 #
@@ -49,25 +47,12 @@ USAGE
 case "${1:-}" in
     -h|--help|help) usage; exit 0 ;;
 esac
-# deploy reads the image through a loop device, so it needs root. The script runs again through sudo with the variables it
-# reads (sudo-rs ignores -E): the OTA_* credentials, UNITOTEM_*, the state directory, the ssh agent and the locale; sudo keeps the
-# working directory.
-reexec_as_root() {
-    local v vars=("HOME=${HOME}")
-    for v in $(compgen -e); do
-        case "$v" in OTA_*|UNITOTEM_*|XDG_STATE_HOME|SSH_AUTH_SOCK|SSHPASS|TERM|LANG|LC_*|TMPDIR) vars+=("${v}=${!v}") ;; esac
-    done
-    exec sudo env "${vars[@]}" "${BASH}" "$@"
-}
-case "${1:-}" in
-    deploy) [ "$(id -u)" = 0 ] || reexec_as_root "${BASH_SOURCE[0]}" "$@" ;;
-esac
 source "${HERE}/lib.sh"
 source "${HERE}/image-lib.sh"
 source "${HERE}/identity-carry.sh"
 
 require_cmd ssh scp sshpass sha256sum xz stat awk sed grep socat ss timeout ip base64 curl
-case "${1:-}" in deploy) require_cmd python3 losetup partclone.extfs partclone.fat dumpe2fs blkid sfdisk pv findmnt ;; esac
+case "${1:-}" in deploy) require_cmd python3 partclone.extfs partclone.fat dumpe2fs blkid sfdisk pv findmnt mcopy tar ;; esac
 
 # The sudo askpass helper holds the target password, so it must not outlive the run (including failure or
 # Ctrl-C). No-op when logged in as root or when sudo is passwordless.

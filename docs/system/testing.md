@@ -42,7 +42,8 @@ Host unit tests, image rule checks and QEMU/loopback/hardware harnesses for upda
 | `tools/release/fake-github.py` | GitHub Releases stub over HTTP |
 | `unitotem/verify-image.sh` | Rule checks on a mounted image; run by stage 3 |
 | `tools/release/test_write_sd.sh` | `deploy/script/write-sd.sh` on loop disks: table, filesystems, files, only used blocks written; images without ROOT_B and DATA with a stale ROOT_B: ROOT_B blanked (no signature, first MiB zero), DATA empty ext4: 54 checks |
-| `tools/release/test_image_lib.sh` | `deploy/script/image-lib.sh` on loop images: descriptor actions (ROOT_B `blank`), synthesized layout, MBR conversion, streams: 56 checks |
+| `tools/release/test_remote_deploy_root.sh` | The deploy host scripts need no root: static checks (no sudo re-exec, no loop device, mount or blockdev in `image-lib.sh`) and `--help`; no host is contacted |
+| `tools/release/test_image_lib.sh` | `deploy/script/image-lib.sh` and `image-slice.py` (a plain user opens and splits the image; the fixture is built with loop devices): descriptor actions (ROOT_B `blank`), synthesized layout, MBR conversion, streams: 56 checks |
 | `work/loopback-test/run.sh`, `inside.sh` | Loopback deploy (fresh target, table recreate, DATA mkfs), amd64 |
 | `work/loopback-test/run-ab.sh`, `inside-ab.sh` | Loopback A/B first deploy (layout 2, UEFI); leaves `scratch-ab/target.img` |
 | `work/loopback-test/run-arm64.sh`, `inside-arm64.sh` | arm64 path (`populate-real-kernel`) |

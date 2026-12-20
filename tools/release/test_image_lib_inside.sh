@@ -28,12 +28,12 @@ xz -T0 -k -- $W/src.img
 
 source /repo/deploy/script/image-lib.sh
 
-# --- open the compressed image: expanded in tmpfs only, read-only loop
+# --- open the compressed image: split in tmpfs only, no loop device, no root needed to read it
 image_open $W/src.img.xz 2>/dev/null; rc=$?
 check "image_open on the .xz succeeds" [ "$rc" = 0 ]
-check "the expanded image is in tmpfs" bash -c "case '$IMG_FILE' in /tmpfs/*) true;; *) false;; esac"
-check "the loop device is read-only" bash -c "[ \"\$(cat /sys/block/$(basename $IMG_LOOP)/ro)\" = 1 ]"
-check "partition nodes are found by number" bash -c "[ -b '$(image_node 2)' ] && [ -b '$(image_node 5)' ] && ! image_node 9"
+check "the partition files are in tmpfs" bash -c "case '$IMG_TMP' in /tmpfs/*) true;; *) false;; esac"
+check "no loop device holds the image" bash -c "! losetup -a | grep -q 'unitotem-image'"
+check "partition files are found by number" bash -c "[ -f '$(image_node 2)' ] && [ -f '$(image_node 5)' ] && ! image_node 9"
 
 # --- descriptor
 D=/tmpfs/desc; image_describe $D amd64 2>/dev/null
@@ -46,7 +46,7 @@ check "actions: filecopy restore blank data raw" bash -c "[ \"$(blk 1 UNITOTEM_P
 check "ROOT_A: cloner extfs, used bytes as dumpe2fs says" bash -c "[ '$(blk 2 UNITOTEM_PART_CLONER)' = extfs ] && [ '$(blk 2 UNITOTEM_PART_USED_BYTES)' = '$ROOT_USED' ]"
 check "BIOS partition: label from the GPT type, cloner dd" bash -c "[ '$(blk 5 UNITOTEM_PART_LABEL)' = BIOS ] && [ '$(blk 5 UNITOTEM_PART_CLONER)' = dd ]"
 check "the boot partition keeps its FAT serial" [ "$(blk 1 UNITOTEM_PART_VOLID)" = "$EFI_VOLID" ]
-check "the table is the image's" bash -c "diff <(grep -E '^/dev' $D/layout.sfdisk | sed -E 's#^/dev/loop[0-9]+p##') <(grep -E '^/dev' /tmp/src.table | sed -E 's#^/dev/loop[0-9]+p##')"
+check "the table is the image's" bash -c "diff <(grep -E '^/dev' $D/layout.sfdisk | sed -E 's#^/dev/(loop[0-9]+p|image)##') <(grep -E '^/dev' /tmp/src.table | sed -E 's#^/dev/(loop[0-9]+p|image)##')"
 check "UNITOTEM_TABLE of a GPT image is gpt" [ "$(mf UNITOTEM_TABLE)" = gpt ]
 check "the MBR boot code is 440 bytes" bash -c "[ \$(stat -c %s $D/bootcode.bin) = 440 ]"
 mkdir -p /tb; tar -C /tb -xf $D/p1-EFI.bootfs.tar.xz
@@ -66,13 +66,20 @@ check "a partition without a stream is refused" [ "$NOSTREAM" != 0 ]
 
 # --- close, refusals
 image_close
-check "image_close removes the expansion from tmpfs" bash -c "[ -z \"\$(ls -A /tmpfs | grep -v '^desc\$')\" ]"
-check "image_close detaches the loop device" bash -c "! losetup -a | grep -q src.img"
+check "image_close removes the partition files from tmpfs" bash -c "[ -z \"\$(ls -A /tmpfs | grep -v '^desc\$')\" ]"
 mount -o remount,size=20m /tmpfs
-check "an image bigger than the free tmpfs is refused" bash -c "source /repo/deploy/script/image-lib.sh; image_open $W/src.img.xz 2>&1 | grep -q 'does not fit in'"
+check "an image bigger than the free tmpfs is refused" bash -c "source /repo/deploy/script/image-lib.sh; image_open $W/src.img.xz 2>&1 | grep -q 'fit in'"
 mount -o remount,size=3g /tmpfs
 check "a directory that is not tmpfs is refused" bash -c "source /repo/deploy/script/image-lib.sh; IMG_TMPFS=/work image_open $W/src.img.xz 2>&1 | grep -q 'is not tmpfs'"
-check "a plain image is used where it is" bash -c "source /repo/deploy/script/image-lib.sh; image_open $W/src.img && [ \"\$IMG_FILE\" = $W/src.img ] && [ -b \"\$(image_node 1)\" ]; image_close"
+check "a plain image is split like a compressed one" bash -c "source /repo/deploy/script/image-lib.sh; image_open $W/src.img && [ -f \"\$(image_node 1)\" ] && [ -f \"\$IMG_TABLE\" ]; image_close"
+cat > $W/asnobody.sh <<'NOBODY'
+source /repo/deploy/script/image-lib.sh
+IMG_TMPFS=/tmpfs image_open /work/src.img.xz >/dev/null 2>&1 || exit 1
+[ -f "$(image_node 2)" ] || exit 1
+image_close
+NOBODY
+chmod 644 $W/src.img.xz $W/asnobody.sh; chmod 755 $W; chmod 1777 /tmpfs
+check "reading an image needs no root: an unprivileged user splits it" setpriv --reuid=65534 --regid=65534 --clear-groups bash $W/asnobody.sh
 # --- MBR conversion (Pi 3 targets): four primaries from the GPT layout, applied to a blank disk
 source /repo/deploy/script/image-lib.sh
 rm -rf /tmpfs/dos5; mkdir -p /tmpfs/dos5; cp $D/layout.sfdisk $D/bootcode.bin /tmpfs/dos5/
@@ -91,7 +98,7 @@ check "sfdisk applies it: label dos, same starts and sizes, FAT type c, Linux 83
 check "the disk id is the first 32 bits of the GPT disk GUID" bash -c "[ \"\$(sfdisk -d $W/tgt.img | awk -F': *' '/^label-id:/{print \$2}')\" = 0x\$(awk -F': *' '/^label-id:/{print \$2}' $D/layout.sfdisk | tr -d '-' | cut -c1-8 | tr A-F a-f) ]"
 
 # --- the fixture dump for the loopback harness
-bash /repo/tools/release/image-streams.sh $W/src.img /tmpfs/dump amd64 >/dev/null 2>&1
+bash /repo/tools/release/image-streams.sh $W/src.img /tmpfs/dump amd64 >/dev/null 2>$W/streams.err; tail -5 $W/streams.err | sed 's/^/image-streams: /' >&2
 check "image-streams.sh writes the descriptor and the ROOT_A and BIOS streams" bash -c "ls /tmpfs/dump/p2-ROOT_A.pc.xz /tmpfs/dump/p5-BIOS.pc.xz /tmpfs/dump/parts.manifest && grep -qx 'UNITOTEM_PART_STREAM_FILE=p2-ROOT_A.pc.xz' /tmpfs/dump/parts.manifest"
 # --- minimal images: boot FAT with unitotem-layout, ROOT_A shrunk to its used size + 16 MiB, no ROOT_B and no DATA
 # make_min IMAGE TYPE-CODE BOOT-LABEL SLOT-SECTORS BIOS(yes|no): sets MIN_A_START, MIN_USED (ROOT_A used bytes after the shrink), MIN_MD5
@@ -153,7 +160,6 @@ image_table_dos /tmpfs/mdos 2>/dev/null; MDOS=$?
 check "minimal amd64: the table is refused as MBR (five partitions)" [ "$MDOS" != 0 ]
 image_close
 check "minimal amd64: the GPT of the shrunk image is valid (backup moved to the new end)" bash -c "sgdisk -v $W/min.img | grep -q 'No problems found'"
-check "minimal amd64: image_close detaches the loop device" bash -c "! losetup -a | grep -q min.img"
 
 mkbad $W/bad1.img none
 image_open $W/bad1.img 2>/dev/null; rm -rf /tmpfs/bad1d; image_describe /tmpfs/bad1d amd64 >/dev/null 2>$W/bad1.err; B1=$?

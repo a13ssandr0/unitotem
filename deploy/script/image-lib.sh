@@ -1,12 +1,14 @@
 #!/bin/bash
-# Reads a UniTotem disk image directly: no parts files. Sourced by remote-deploy.sh, write-sd.sh and make-preboot-image.sh; needs root
-# (loop device, mount).
+# Reads a UniTotem disk image directly: no parts files, no root (no loop device, no mount). Sourced by remote-deploy.sh, write-sd.sh and
+# make-preboot-image.sh.
 #
-#   image_open IMAGE       a compressed image (.xz) is expanded once, sparse, into tmpfs (/dev/shm, or $UNITOTEM_TMPFS when that is
-#                          tmpfs too) and refused when the data in use does not fit there; a plain image
-#                          is used where it is. Then a read-only loop device with its partitions: IMG_LOOP.
-#   image_close            detaches the loop device and removes what image_open wrote
-#   image_node N           device node of partition N of the image
+#   image_open IMAGE       the image (a compressed .xz is decoded on the fly) is split by image-slice.py into one sparse file per partition
+#                          in tmpfs (/dev/shm, or $UNITOTEM_TMPFS when that is tmpfs too): IMG_TMP/p<N>, plus IMG_TABLE, a sparse file of
+#                          the image's size holding its first and last MiB. Only the data in use takes memory; an image whose data do not
+#                          fit is refused.
+#   image_close            removes what image_open wrote
+#   image_node N           file of partition N of the image
+#   image_dump             the partition table of the image as `sfdisk --dump` prints it, devices named /dev/image<N>
 #   image_stream N         partition N on stdout as the OTA engine's restore-part reads it: `partclone.<fs> -c` (a raw copy for the
 #                          BIOS boot partition) through xz
 #   image_describe DIR ARCH   the descriptor of the image in DIR (a tmpfs directory, a few KiB): parts.manifest, layout.sfdisk,
@@ -18,7 +20,8 @@
 #
 # Not meant to be executed directly.
 
-IMG_TMP="" IMG_FILE="" IMG_LOOP="" IMG_MNT=""
+IMG_TMP="" IMG_TABLE="" IMG_RAW=0
+IMG_SLICER="$(dirname -- "${BASH_SOURCE[0]}")/image-slice.py"
 IMG_TMPFS="${UNITOTEM_TMPFS:-/dev/shm}"
 # Slot bounds (sectors) for unitotem-layout: 512 MiB to 1 TiB. DATA nominal size: 256 MiB (grown to the disk end by the target).
 IMG_SLOT_MIN=1048576 IMG_SLOT_MAX=2147483648 IMG_DATA_SECTORS=524288
@@ -32,51 +35,41 @@ image_tmpfs_ok() {
 }
 
 image_open() {
-    local image="$1" raw avail
+    local image="$1" avail st
     [ -f "$image" ] || { _img_err "image not found: $image"; return 1; }
+    image_tmpfs_ok "$IMG_TMPFS" || { _img_err "$IMG_TMPFS is not tmpfs: the image is split only in memory"; return 1; }
     case "$image" in
-        *.xz)
-            image_tmpfs_ok "$IMG_TMPFS" || { _img_err "$IMG_TMPFS is not tmpfs: the image is expanded only in memory"; return 1; }
-            raw=$(xz --robot --list -- "$image" | awk -F'\t' '$1=="totals"{print $5}')
-            [ -n "$raw" ] || { _img_err "cannot read the size of $image"; return 1; }
-            # The expansion is sparse: only the data in use takes memory, so the free space is not compared with the uncompressed size; a
-            # full tmpfs stops the copy (ENOSPC) and the image is refused below.
-            avail=$(df -B1 --output=avail "$IMG_TMPFS" | tail -n 1 | tr -d ' ')
-            IMG_TMP=$(mktemp -d "$IMG_TMPFS/unitotem-image.XXXXXX")
-            IMG_FILE="$IMG_TMP/image.img"
-            echo "$(date +%Y-%m-%dT%H:%M:%S) INFO expanding $(basename -- "$image") into $IMG_TMPFS" >&2
-            xz -dc -T0 -- "$image" | pv -N expand -s "$raw" | dd of="$IMG_FILE" bs=4M iflag=fullblock conv=sparse status=none
-            local st=("${PIPESTATUS[@]}")
-            [ "${st[0]}" = 0 ] && [ "${st[2]}" = 0 ] || { _img_err "the expanded image does not fit in $IMG_TMPFS ($((avail / 1048576)) MiB free) or $image is damaged"; image_close; return 1; }
-            ;;
-        *)
-            IMG_TMP=$(mktemp -d "$IMG_TMPFS/unitotem-image.XXXXXX")
-            IMG_FILE="$image"
-            ;;
+        *.xz) IMG_RAW=$(xz --robot --list -- "$image" | awk -F'\t' '$1=="totals"{print $5}') ;;
+        *)    IMG_RAW=$(stat -c %s -- "$image") ;;
     esac
-    IMG_LOOP=$(losetup --find --show --read-only --partscan -- "$IMG_FILE") || { _img_err "cannot attach the image"; image_close; return 1; }
-    udevadm settle --timeout=10 2>/dev/null || true
+    case "$IMG_RAW" in ''|*[!0-9]*) _img_err "cannot read the size of $image"; return 1 ;; esac
+    # The files are sparse: only the data in use takes memory, so the free space is not compared with the image size; a full tmpfs
+    # stops the copy (ENOSPC) and the image is refused below.
+    avail=$(df -B1 --output=avail "$IMG_TMPFS" | tail -n 1 | tr -d ' ')
+    IMG_TMP=$(mktemp -d "$IMG_TMPFS/unitotem-image.XXXXXX")
+    echo "$(date +%Y-%m-%dT%H:%M:%S) INFO reading $(basename -- "$image") into $IMG_TMPFS" >&2
+    case "$image" in
+        *.xz) xz -dc -T0 -- "$image" | pv -N expand -s "$IMG_RAW" | python3 -I "$IMG_SLICER" "$IMG_TMP" --size "$IMG_RAW" ;;
+        *)    pv -N read -s "$IMG_RAW" -- "$image" | python3 -I "$IMG_SLICER" "$IMG_TMP" --size "$IMG_RAW" ;;
+    esac
+    st=("${PIPESTATUS[@]}")
+    [ "${st[0]}" = 0 ] && [ "${st[${#st[@]}-1]}" = 0 ] || { _img_err "the data of $image do not fit in $IMG_TMPFS ($((avail / 1048576)) MiB free) or it is damaged"; image_close; return 1; }
+    IMG_TABLE="$IMG_TMP/table.img"
+    sfdisk --dump -- "$IMG_TABLE" 2>/dev/null | sed -E -e "s#^device: .*#device: /dev/image#" -e "s#^${IMG_TABLE}([0-9]+) :#/dev/image\1 :#" > "$IMG_TMP/table.dump"
+    [ -s "$IMG_TMP/table.dump" ] || { _img_err "no partition table in $image"; image_close; return 1; }
     return 0
 }
 
 image_close() {
-    [ -z "$IMG_MNT" ] || { umount "$IMG_MNT" 2>/dev/null || true; rmdir -- "$IMG_MNT" 2>/dev/null || true; IMG_MNT=""; }
-    [ -z "$IMG_LOOP" ] || { losetup -d "$IMG_LOOP" 2>/dev/null || true; IMG_LOOP=""; }
-    if [ -n "$IMG_TMP" ]; then
-        rm -f -- "$IMG_TMP/image.img"
-        rmdir -- "$IMG_TMP" 2>/dev/null || true
-        IMG_TMP=""
-    fi
+    case "$IMG_TMP" in "$IMG_TMPFS"/unitotem-image.*) rm -rf -- "$IMG_TMP" ;; esac
+    IMG_TMP="" IMG_TABLE="" IMG_RAW=0
 }
 
 image_node() {   # $1 partition number
-    local base c; base=/sys/class/block/$(basename -- "$IMG_LOOP")
-    for c in "$base"/*/partition; do
-        [ -e "$c" ] || continue
-        [ "$(cat "$c")" = "$1" ] && { echo "/dev/$(basename -- "$(dirname -- "$c")")"; return 0; }
-    done
-    return 1
+    [ -f "$IMG_TMP/p$1" ] && echo "$IMG_TMP/p$1"
 }
+
+image_dump() { cat -- "$IMG_TMP/table.dump"; }
 
 # Action and cloner per partition label. EFI and FIRMWARE are copied file by file (never partclone'd: a restore must not
 # clobber the resident fallback on the same partition); DATA is kept or made new, never streamed; ROOT_B is blanked (first MiB zeroed,
@@ -110,25 +103,23 @@ _img_ext4_used() {
 }
 
 # Label of a partition of the image; the GPT BIOS boot partition (no filesystem) is BIOS.
-_img_label() {   # $1 node, $2 number
-    local l; l=$(blkid -s LABEL -o value "$1" 2>/dev/null || true)
-    if [ -z "$(_img_cloner "$l")" ] && [ "$(sfdisk --part-type "$IMG_LOOP" "$2" 2>/dev/null | tr 'A-F' 'a-f')" = "21686148-6449-6e6f-744e-656564454649" ]; then l=BIOS; fi
+_img_label() {   # $1 file, $2 number
+    local l t; l=$(blkid -p -s LABEL -o value "$1" 2>/dev/null || true)
+    if [ -z "$(_img_cloner "$l")" ]; then
+        t=$(sed -nE "s#^/dev/[^ ]*[^0-9]$2 : .*type=([0-9A-Fa-f-]+).*#\1#p" "$IMG_TMP/table.dump" | tr 'A-F' 'a-f')
+        [ "$t" != "21686148-6449-6e6f-744e-656564454649" ] || l=BIOS
+    fi
     echo "$l"
 }
 
-# Slot size (sectors) from unitotem-layout at the root of the boot partition $1 (a device). The file holds exactly one line,
+# Slot size (sectors) from unitotem-layout at the root of the boot partition file $1. The file holds exactly one line,
 # UNITOTEM_SLOT_SECTORS=<digits>, within the bounds; anything else is refused.
 image_slot_sectors() {
-    local dev="$1" mnt v="" f
-    mnt=$(mktemp -d "$IMG_TMPFS/unitotem-mnt.XXXXXX")
-    if mount -o ro -- "$dev" "$mnt" 2>/dev/null; then
-        f="$mnt/unitotem-layout"
-        if [ -f "$f" ] && [ "$(grep -c '' -- "$f")" = 1 ]; then
-            v=$(sed -nE 's/^UNITOTEM_SLOT_SECTORS=([0-9]+)$/\1/p' -- "$f")
-        fi
-        umount "$mnt" 2>/dev/null || true
+    local dev="$1" v="" f
+    f=$(mcopy -n -i "$dev" ::unitotem-layout - 2>/dev/null || true)
+    if [ -n "$f" ] && [ "$(printf '%s\n' "$f" | grep -c '')" = 1 ]; then
+        v=$(printf '%s\n' "$f" | sed -nE 's/^UNITOTEM_SLOT_SECTORS=([0-9]+)$/\1/p')
     fi
-    rmdir -- "$mnt" 2>/dev/null || true
     case "$v" in ''|*[!0-9]*) _img_err "minimal image: no valid unitotem-layout (UNITOTEM_SLOT_SECTORS) on $dev"; return 1 ;; esac
     [ "${#v}" -le 12 ] || { _img_err "unitotem-layout: slot of $v sectors is out of bounds"; return 1; }
     v=$((10#$v))
@@ -164,7 +155,7 @@ _img_layout_field() {
     sed -nE "s#^/dev/[^ ]*[^0-9]$2 : (.*[ ,])?$3= *([0-9]+),.*#\2#p" "$1" | head -n 1
 }
 
-# Device of the boot partition (EFI or FIRMWARE) of the layout file $1, found on the open image.
+# File of the boot partition (EFI or FIRMWARE) of the layout file $1, found on the open image.
 image_boot_node() {
     local n dev
     for n in $(sed -nE 's#^/dev/[^ ]*[^0-9]([0-9]+) *:.*#\1#p' "$1" | sort -n); do
@@ -197,11 +188,11 @@ image_layout_synth() {
 
 image_describe() {   # $1 directory, $2 arch
     local out="$1" arch="$2" n dev label fstype action cloner used sectors start nparts=0 data_part="" bootfs_part="" layout=1 total_used=0 min_disk table_type
-    local raw_size; raw_size=$(blockdev --getsize64 "$IMG_LOOP")
+    local raw_size=$IMG_RAW
     local synth=0 slot="" boot anum
     mkdir -p -- "$out"
-    sfdisk --dump "$IMG_LOOP" > "$out/layout.sfdisk"
-    dd if="$IMG_LOOP" of="$out/bootcode.bin" bs=440 count=1 status=none
+    image_dump > "$out/layout.sfdisk"
+    dd if="$IMG_TABLE" of="$out/bootcode.bin" bs=440 count=1 status=none
     if image_minimal "$out/layout.sfdisk"; then
         boot=$(image_boot_node "$out/layout.sfdisk") || { _img_err "minimal image: no boot partition (EFI or FIRMWARE)"; return 1; }
         slot=$(image_slot_sectors "$boot") || return 1
@@ -220,8 +211,8 @@ image_describe() {   # $1 directory, $2 arch
             dev=$(image_node "$n") || continue
             label=$(_img_label "$dev" "$n"); action=$(_img_action "$label")
             [ "$action" != skip ] || continue
-            cloner=$(_img_cloner "$label"); fstype=$(blkid -s TYPE -o value "$dev" 2>/dev/null || true)
-            start=$(cat "/sys/class/block/$(basename -- "$dev")/start" 2>/dev/null || echo 0); sectors=$(blockdev --getsz "$dev")
+            cloner=$(_img_cloner "$label"); fstype=$(blkid -p -s TYPE -o value "$dev" 2>/dev/null || true)
+            start=$(_img_layout_field "$out/layout.sfdisk" "$n" start); sectors=$(_img_layout_field "$out/layout.sfdisk" "$n" size)
             # the image's ROOT_A is the shrunk one; the target grows it to the slot
             if [ "$synth" = 1 ] && [ "$label" = ROOT_A ]; then sectors=$slot; fi
         fi
@@ -232,16 +223,16 @@ image_describe() {   # $1 directory, $2 arch
             echo "UNITOTEM_PART_CLONER=${cloner:-none}"; echo "UNITOTEM_PART_ACTION=$action"
             echo "UNITOTEM_PART_START=$start"; echo "UNITOTEM_PART_SECTORS=$sectors"
             # FAT serial of the boot partition: GRUB's images find their config by it, a deploy that reformats it gives it back.
-            [ "$action" != filecopy ] || echo "UNITOTEM_PART_VOLID=$(blkid -s UUID -o value "$dev" 2>/dev/null || true)"
+            [ "$action" != filecopy ] || echo "UNITOTEM_PART_VOLID=$(blkid -p -s UUID -o value "$dev" 2>/dev/null || true)"
         } >> "$out/parts.manifest.partial"
         case "$action" in
             data|blank) echo "" >> "$out/parts.manifest.partial"; continue ;;
             filecopy)
                 local tarball="p${n}-${label}.bootfs.tar.xz"
-                IMG_MNT=$(mktemp -d "$IMG_TMPFS/unitotem-mnt.XXXXXX")
-                mount -t "${fstype:-vfat}" -o ro "$dev" "$IMG_MNT"
-                tar -C "$IMG_MNT" -cf - . | xz -T0 -3 --check=sha256 > "$out/$tarball"
-                umount "$IMG_MNT"; rmdir -- "$IMG_MNT"; IMG_MNT=""
+                local tree; tree=$(mktemp -d "$IMG_TMPFS/unitotem-bootfs.XXXXXX")
+                mcopy -s -p -m -n -i "$dev" :: "$tree" >/dev/null || { rm -rf -- "$tree"; _img_err "cannot read the files of partition $n"; return 1; }
+                tar -C "$tree" --owner=0 --group=0 --numeric-owner -cf - . | xz -T0 -3 --check=sha256 > "$out/$tarball"
+                rm -rf -- "$tree"
                 { echo "UNITOTEM_PART_STREAM_FILE=$tarball"; echo "UNITOTEM_PART_COMP=xz"; echo ""; } >> "$out/parts.manifest.partial"
                 continue ;;
         esac
@@ -255,7 +246,7 @@ image_describe() {   # $1 directory, $2 arch
     if [ "$synth" = 1 ]; then
         min_disk=$(( ($(_img_layout_field "$out/layout.sfdisk" "$data_part" start) + 2048 + 33) * 512 ))
     elif [ -n "$data_part" ]; then
-        min_disk=$(( ($(cat "/sys/class/block/$(basename -- "$(image_node "$data_part")")/start") + 2048 + 33) * 512 ))
+        min_disk=$(( ($(_img_layout_field "$out/layout.sfdisk" "$data_part" start) + 2048 + 33) * 512 ))
     fi
     {
         echo "UNITOTEM_LAYOUT=$layout"; echo "UNITOTEM_ARCH=$arch"; echo "UNITOTEM_RAW_SIZE=$raw_size"
@@ -302,7 +293,7 @@ image_stream() {   # $1 partition number
     label=$(_img_label "$dev" "$n"); cloner=$(_img_cloner "$label")
     case "$cloner" in
         dd)       dd if="$dev" bs=512 status=none | "${pvc[@]}" | xz -T0 -1 --check=sha256 ;;
-        extfs|fat) "partclone.${cloner}" -c -s "$dev" -o - -F -B 2>/dev/null | "${pvc[@]}" | xz -T0 -1 --check=sha256 ;;
+        extfs|fat) "partclone.${cloner}" -c -s "$dev" -o - -F -B -L "$IMG_TMP/partclone.log" 2>/dev/null | "${pvc[@]}" | xz -T0 -1 --check=sha256 ;;
         *)        _img_err "partition $n ($label) has no stream"; return 1 ;;
     esac
 }

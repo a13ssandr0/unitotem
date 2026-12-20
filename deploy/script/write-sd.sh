@@ -48,7 +48,7 @@ done
 IMAGE=$1 DEVICE=$2
 
 [ "$(id -u)" = 0 ] || die "must run as root"
-for t in findmnt sfdisk lsblk blkid losetup partprobe partclone.extfs partclone.fat dumpe2fs e2fsck fsck.fat wipefs dd xz pv; do
+for t in findmnt sfdisk lsblk blkid python3 mcopy partprobe partclone.extfs partclone.fat dumpe2fs e2fsck fsck.fat wipefs dd xz pv; do
     command -v "$t" >/dev/null 2>&1 || die "missing tool: $t"
 done
 [ -f "$IMAGE" ] || die "image not found: $IMAGE"
@@ -75,11 +75,9 @@ source "${HERE}/image-lib.sh"
 cleanup() { [ -z "$IMG_TMP" ] || rm -f -- "$IMG_TMP/table.sfdisk" "$IMG_TMP/partclone.log"; image_close; }
 trap cleanup EXIT
 image_open "$IMAGE" || die "cannot open $IMAGE"
-LOOP=$IMG_LOOP
 TMP=$IMG_TMP
-udevadm settle --timeout=10 2>/dev/null || true
 
-TABLE=$(sfdisk -d -- "$LOOP" | grep -v '^last-lba:' | grep -v '^device:')
+TABLE=$(image_dump | grep -v '^last-lba:' | grep -v '^device:')
 printf '%s\n' "$TABLE" > "$TMP/table.sfdisk"
 LABEL=$(awk -F': *' '/^label:/{print $2}' "$TMP/table.sfdisk")
 [ -n "$LABEL" ] || die "the image has no partition table"
@@ -112,7 +110,7 @@ START=$(date +%s)
 log INFO "partition table ($LABEL) on $DEVICE"
 wipefs -a -- "$DEVICE" >/dev/null
 sfdisk --force --no-reread --quiet -- "$DEVICE" < "$TMP/table.sfdisk"
-dd if="$LOOP" of="$DEVICE" bs=440 count=1 conv=notrunc status=none     # MBR boot code (BIOS GRUB, protective MBR)
+dd if="$IMG_TABLE" of="$DEVICE" bs=440 count=1 conv=notrunc status=none     # MBR boot code (BIOS GRUB, protective MBR)
 partprobe "$DEVICE" 2>/dev/null || true
 partx -u "$DEVICE" 2>/dev/null || true
 udevadm settle --timeout=10 2>/dev/null || true
@@ -159,12 +157,12 @@ for n in $NUMS; do
         fi
         continue
     fi
-    src=$(node_of "$LOOP" "$n"); dst=""
+    src=$(image_node "$n" || true); dst=""
     for _ in $(seq 1 50); do dst=$(node_of "$DEVICE" "$n"); [ -n "$dst" ] && [ -b "$dst" ] && break; sleep 0.2; done
-    { [ -b "$src" ] && [ -b "$dst" ]; } || die "partition $n: device node missing (source '$src', target '$dst')"
-    fstype=$(blkid -o value -s TYPE -- "$src" 2>/dev/null || true)
-    name=$(blkid -o value -s PARTLABEL -- "$src" 2>/dev/null | head -1 || true)
-    flabel=$(blkid -o value -s LABEL -- "$src" 2>/dev/null || true)
+    { [ -f "$src" ] && [ -b "$dst" ]; } || die "partition $n: device node missing (source '$src', target '$dst')"
+    fstype=$(blkid -p -o value -s TYPE -- "$src" 2>/dev/null || true)
+    name=$(sed -nE "s#^/dev/[^ ]*[^0-9]${n} : .*name=\"([^\"]*)\".*#\\1#p" "$IMG_TMP/table.dump" | head -1)
+    flabel=$(blkid -p -o value -s LABEL -- "$src" 2>/dev/null || true)
     t0=$(date +%s)
     case "$fstype" in
         ext2|ext3|ext4) tool=partclone.extfs ;;
@@ -173,7 +171,7 @@ for n in $NUMS; do
     esac
     log INFO "partition $n ${name:+($name) }$fstype: $tool"
     if [ "$tool" = dd ]; then
-        pv -N "p$n${name:+ $name}" -s "$(blockdev --getsize64 "$src")" "$src" | dd of="$dst" bs=1M conv=fsync status=none
+        pv -N "p$n${name:+ $name}" -s "$(stat -c %s -- "$src")" "$src" | dd of="$dst" bs=1M conv=fsync status=none
         st=("${PIPESTATUS[@]}")
         [ "${st[0]}" = 0 ] && [ "${st[1]}" = 0 ] || die "copy of partition $n failed"
     else
@@ -220,9 +218,9 @@ for n in $NUMS; do
         e2fsck -fn "$dst" >/dev/null 2>&1 || { log ERROR "partition $n: e2fsck reports errors"; bad=1; }
         continue
     fi
-    src=$(node_of "$LOOP" "$n"); dst=$(node_of "$DEVICE" "$n")
+    src=$(image_node "$n" || true); dst=$(node_of "$DEVICE" "$n")
     for k in LABEL UUID; do
-        a=$(blkid -o value -s "$k" -- "$src" 2>/dev/null || true); b=$(blkid -o value -s "$k" -- "$dst" 2>/dev/null || true)
+        a=$(blkid -p -o value -s "$k" -- "$src" 2>/dev/null || true); b=$(blkid -o value -s "$k" -- "$dst" 2>/dev/null || true)
         [ "$a" = "$b" ] || { log ERROR "partition $n: $k differs ('$a' / '$b')"; bad=1; }
     done
     case "$(blkid -o value -s TYPE -- "$dst" 2>/dev/null || true)" in

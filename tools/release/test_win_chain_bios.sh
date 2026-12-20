@@ -1,13 +1,13 @@
 #!/bin/bash
 # Rehearsal of the Windows-started install on a legacy-BIOS PC, no hardware: the payload kernel/initrd boot in QEMU/SeaBIOS with the
 # command line rendered from menu.lst.template and a per-PC key, on a disk laid out like a Windows 10 MBR PC; remote-deploy.sh deploy
-# writes the image; the disk then boots alone and the web UI must show the first-access page.
+# writes the image as the calling user (no root); the disk then boots alone and the web UI must show the first-access page.
 #   tools/release/test_win_chain_bios.sh PAYLOAD_DIR IMAGE.img.xz     (PAYLOAD_DIR = unzipped unitotem-windows-installer/payload)
 # Scratch: work/win-chain-bios/. Sentinel: DONE (last line = result).
 set -u
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PAY=$(cd "${1:?payload dir}" && pwd); IMG=$(readlink -f "${2:?image}")
-W="$DIR/work/win-chain-bios"; mkdir -p "$W"
+W="$DIR/work/win-chain-bios"; mkdir -p "$W" "$W/home"
 FB=2372; WEB=8473; DISK="$W/laptop.img"; ok=0; fail=0
 rm -f "$W/DONE" "$W"/*.log
 check() { local n=$1; shift; if "$@" >/dev/null 2>&1; then ok=$((ok + 1)); echo "PASS: $n"; else fail=$((fail + 1)); echo "FAIL: $n"; fi; }
@@ -42,9 +42,8 @@ up=0; for _ in $(seq 1 60); do
     timeout 4 bash -c "exec 3<>/dev/tcp/127.0.0.1/$FB && head -c 20 <&3" 2>/dev/null | grep -q dropbear && { up=1; break; }; sleep 4; done
 check "the OTA environment of the payload answers on 2222" [ "$up" = 1 ]
 [ "$up" = 1 ] || exit 1
-docker run --rm --privileged --network host --shm-size=24g -v "$DIR:/repo" -v "$(dirname "$IMG"):/img:ro" -v /dev:/dev \
-    -e UNITOTEM_BACKUP_DIR=/repo/work/win-chain-bios/backups -e OTA_FALLBACK_KEY=/repo/work/win-chain-bios/id_ed25519 unitotem-deploy-e2e \
-    bash /repo/deploy/script/remote-deploy.sh deploy 127.0.0.1:$FB --port 9710 --image "/img/$(basename "$IMG")" --yes > "$W/deploy.log" 2>&1; rc=$?
+( cd "$DIR" && OTA_FALLBACK_KEY="$W/id_ed25519" UNITOTEM_BACKUP_DIR="$W/backups" HOME="$W/home" \
+    bash deploy/script/remote-deploy.sh deploy 127.0.0.1:$FB --port 9710 --image "$IMG" --yes ) > "$W/deploy.log" 2>&1; rc=$?
 check "deploy exits 0" [ "$rc" = 0 ]
 check "login is the per-PC key" grep -q 'Logged in to the fallback as root (key)' "$W/deploy.log"
 check "the log reaches the reboot into the restored system" grep -q 'Recovery sequence sent' "$W/deploy.log"
