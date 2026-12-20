@@ -85,4 +85,4 @@ Runtime units and config:
 ## Tests
 - `python -m pytest` from the repository root (see [testing.md](testing.md)); `debian/tests/unit` repeats it against the installed package.
 - `tools/build-debs.sh` runs `lintian --info --display-info` on every built `.deb`.
-- `unitotem-viewer` depends on `unitotem-qt6` and `python3-unitotem-pyside6` (own Qt 6.12 build under `/usr/lib/unitotem-qt`); these two come from `tools/qt-build`, not from `tools/build-debs.sh`; no Debian PySide6 or Qt is a dependency.
+- `unitotem-viewer` depends on `unitotem-qt6` and `python3-unitotem-pyside6` (own Qt 6.12 build under `/usr/lib/unitotem-qt`); these two come from `tools/qt-build`, not from `tools/build-debs.sh`; no Debian PySide6 or Qt is a dependency. The Qt source patches (`tools/qt-build/patches/<module>/*.patch`, applied in name order by `build-qt.sh`; a changed patch set rebuilds the stage) and the package version in use are listed in [native-viewer.md](native-viewer.md); a patch change needs a new `-1~unitotemN` version for both packages (the version is an argument of `run-package.sh` and `publish-debs.sh`, the locks record it after the image build).

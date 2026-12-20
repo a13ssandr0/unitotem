@@ -24,7 +24,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 | `P` `api/display_identify.py` | `Settings/Display/Screens/identify`, a base of `Screens` |
 | `P` `api/display_outputs.py` | `Settings/Display/Outputs/*`: resolution and refresh rate with timed confirmation, reset |
 | `P` `api/display_touch.py` | `Settings/Display/Touch/*` |
-| `P` `api/display.py` | `Settings/Display/*`: displays, orientation, flip, GPU stats, insecure certificates |
+| `P` `api/display.py` | `Settings/Display/*`: displays, orientation, flip, GPU stats, video decoders, insecure certificates |
 | `P` `system/touch.py` | Touch device discovery (`/proc/bus/input/devices`), identity keys, compositor fragment |
 | `P` `system/touch_service.py` | Device list kept current (inotify on `/dev/input`, debounce 0.3 s) |
 | `P` `system/touch_setup.py`, `touch_calibration.py` | Guided setup service and pure calibration maths |
@@ -94,7 +94,7 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 
 `Settings/Display/Touch/` (admin; `devices`, `setup` pushed): `devices()`, `set_output(key, output?)` (None = whole screen), `forget(key)`, `set_orientation(key, turn=0, flip=0)`, `setup()`, `start_setup(key, method)`, `confirm_setup()`, `cancel_setup()`, `reset(key)`.
 
-`Settings/Display/` (admin, `bounds` any user): `displays(viewer_id?)`, `orientation` / `set_orientation(viewer_id, window_id, orientation)`, `flip` / `set_flip`, `gpu_feature_stats()` (CDP `SystemInfo.getInfo` on the local viewer's loopback port), `allow_insecure_certs` / `set_allow_insecure_certs(allow)` (applied at the next viewer start), `bounds(viewer_id, window_id)`.
+`Settings/Display/` (admin, `bounds` any user): `displays(viewer_id?)`, `orientation` / `set_orientation(viewer_id, window_id, orientation)`, `flip` / `set_flip`, `gpu_feature_stats()` (CDP `SystemInfo.getInfo` on the local viewer's loopback port), `video_decoders(refresh=False)` (below), `allow_insecure_certs` / `set_allow_insecure_certs(allow)` (applied at the next viewer start), `bounds(viewer_id, window_id)`.
 
 Files (directory of `--assets_file`, default `/etc/unitotem/`):
 - `screen_control.json`: per output `{on_mechanism, off_mechanism, power_on_at_start, wol, serial, gpio, cec_device, identity, ddc_bus, ddc_capabilities, ddc_features, brightness, ddc_brightness_max, ddc_brightness}`. Atomic writes. Legacy mechanism name `x` reads as `output`.
@@ -143,3 +143,9 @@ Backup: `touch` (the mapping, not orientation or calibration) and `screens` (`Ou
 
 - `pytest manager/tests/test_ddc_parsers.py test_identity.py test_mechanism_resolution.py test_screens_blind_power.py test_screens_gpio.py test_screens_io.py test_touch.py test_touch_calibration.py test_touch_panel.py test_touch_setup.py` from the repository root.
 - `test_screens_brightness.py`; web UI: `node --test webui/tests/brightness-core.test.mjs`.
+
+## Video decoders (`utils/system/vaapi.py`)
+- `Settings/Display/video_decoders(refresh=False)` (admin) broadcasts `nodes`: one entry per `/dev/dri/renderD*`: `node`, `kernel_driver` (`/sys/class/drm/<node>/device/driver`), `pci_vendor`, `pci_device`, `name`, `va_driver` (libva vendor string), `drives_screen` (a connected connector shares the node's PCI device), `suspended` (the GPU is runtime-suspended and does not drive the screen: not opened, no codecs, no error), `codecs` (H.264, HEVC, VP9, AV1, MPEG-2, VP8, MJPEG, VC-1, those with a VAEntrypointVLD), `error` (only on failure: `timeout`, `libva missing`, driver text).
+- This is what the native viewer reaches (Qt Multimedia, FFmpeg backend, VA-API on a render node), asked of libva itself through ctypes on `libva.so.2` and `libva-drm.so.2` (`vaInitialize`, `vaQueryVendorString`, `vaQueryConfigProfiles`, `vaQueryConfigEntrypoints`); no `vainfo`. Profile numbers are those of libva's `va.h`. Same libraries and drivers as Debian (`libva2`, `libva-drm2`, `intel-media-va-driver` for Gen8+, `i965-va-driver` for older Intel, `mesa-va-drivers` radeonsi/r600).
+- Each node is probed in its own thread with a 4 s timeout (a runtime-suspended or broken GPU cannot block the others); a failing node reports its error and the rest are unaffected. A node whose `/sys/class/drm/<node>/device/power/runtime_status` reads `suspended` and that does not drive the screen is never opened, on the first call or on `refresh=true` (waking a hybrid laptop's second GPU can log a failed resume); the web UI shows a disabled "Powered off" chip. The result is cached for the manager run; `refresh=true` probes again.
+- A hybrid machine lists every GPU (an acceleration-disabled secondary GPU shows its error or no codec) and marks the one that drives the screen.

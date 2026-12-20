@@ -68,6 +68,9 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Web UI: Info page card "Video decoding": hardware decoders (codecs) of every DRM render node from libva (ctypes, cached; a runtime-suspended GPU that does not drive the screen is never opened, it shows `Powered off`); new Display API method `video_decoders`; the Graphics card is unchanged.
+- Native viewer: on a PC with several render nodes the manager tells Qt Multimedia which kernel driver drives the screen (`UNITOTEM_VAAPI_KERNEL_DRIVER`, sysfs only), and the Qt build (patch 0004, `unitotem-qt6` and `python3-unitotem-pyside6` 6.12.1-1~unitotem6) opens the VA-API node of that GPU instead of the first one; a hybrid laptop with a dead second GPU showed a black screen during video because FFmpeg took the first render node.
+- Native viewer: the No Assets scene appears at once; `IdleView` emitted `loaded` before the pane could receive it, so the pane waited for its 10 s reveal timeout (measured 10.04-10.25 s on two amd64 PCs through the screen-view VNC, 0.18-0.7 s with the retired viewer).
 - Web UI: public `/favicon.ico` (the icon restored from history, `webui/public/`); a path that names a file is a 404 before the session check instead of a redirect to the login.
 - Updates: the notification of a finished slot copy reads `Slot A copied to slot B successfully`, with no text.
 - Boot: the viewer no longer shows the ring alone for a moment before the wordmark: the boot page reports its first frame only after its web font is loaded (and preloads it).
