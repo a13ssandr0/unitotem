@@ -26,7 +26,7 @@ Pages (`webui/src/pages/`):
 | `viewers.vue` | `/viewers` | matrix of playlists x windows (checkboxes), RSS sources (admin); a window name opens `ViewerDetail` |
 | `info.vue` | `/info` | CPU chart (stacked per core), memory, temperatures, fans, storage tree, Graphics card (viewer GPU features), Video decoding card (hardware decoders per render node) |
 | `login.vue`, `setup.vue` | `/login`, `/setup` | login; first administrator (only while no administrator exists): name, password and confirmation with `PasswordChecklist`, submit disabled until all met |
-| `NotFound.vue`, `empty_page.vue` | catch-all | 404, placeholder |
+| `NotFound.vue` | catch-all | 404 |
 | `settings/audio.vue` | `/settings/audio` | default output, per-device volume and mute |
 | `settings/display.vue` | `/settings/display` | one button per output, Identify, resolution and refresh rate (keep or revert), Reset, orientation, flip, `ScreenControl`, `TouchMapping` |
 | `settings/remote.vue` | `/settings/remote` | server or client role, clients, pairing, adoption, leave or forget; fingerprints shown as 7 words (`components/FingerprintWords.vue`, hex in the tooltip) |

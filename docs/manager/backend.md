@@ -32,9 +32,9 @@ Templates and resources
 - `manager/templates/base.html`: web UI shell. `errors/error.html.j2`: error page.
 
 Utilities (`manager/utils/`)
-- `plugins.py`: `Plugin` and `BackupPart` contracts, loader (`load`, `each`, `provides`).
+- `plugins.py`: `Plugin` and `BackupPart` contracts, loader (`load`, `each`).
 - `constants.py`: `BOOT_ID`, default ports, paths.
-- `release.py`: product version and release info (`version()`, `pretty_name()`, `info()`) from `/usr/share/unitotem/unitotem-release`, see [packaging.md](packaging.md#how-it-works).
+- `release.py`: product version and release info (`version()`, `info()`) from `/usr/share/unitotem/unitotem-release`, see [packaging.md](packaging.md#how-it-works).
 - `models/command_line.py`: `cmdargs`. `environment.py`: `environ` (secrets). `migration/`: `advance()` steps run at every start (`v_3_0_0.py`).
 - `models/user.py`: `UserPerms`, `UserData`, `User`, `user_manager`. `osusers.py`: system accounts, PAM. `passwords.py`: username rule and password policy (shared spec `tests/password_vectors.json`). `sessions.py`: logged-in websockets. See [security.md](security.md).
 - `storage/uploadmanager.py`: uploads folder, watcher, `save`, `remove`, `restore` (backup), `plain_filename`. `storage/file_info.py`: duration, mime, pages, colour probe.

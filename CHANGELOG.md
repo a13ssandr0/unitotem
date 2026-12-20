@@ -68,6 +68,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Cleanup: dead code removed (unused logging importer, netplan module, stub helpers, placeholder web UI page, unused CSS and imports); no behaviour change.
 - Remote control: the discovery list also shows a paired client that is offline and announces as unpaired ("Paired, offline"), with a "Re-pair" action; re-pairing keeps the peer's enabled flag and pairing date, and a failed re-pair keeps the old peer.
 - Web UI: in the Files card a click on a file opens its preview; selection is the checkbox only.
 - Default playlist: named after the hostname and following it until renamed by hand (`name_manual`).

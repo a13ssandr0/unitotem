@@ -23,7 +23,6 @@ Paths: relative to unitotem-manager/; `P` = `manager/plugins/unitotem_node/`.
 | `Psystem/network/networkmanager.py` | NetworkManager over D-Bus: devices, connections, activation, Wi-Fi profiles |
 | `Psystem/network/hotspot.py` | first-boot / fallback hotspot profile, Wi-Fi QR |
 | `Psystem/network/wifi.py` | radio switch, scan, access points |
-| `Psystem/network/netplan.py` | `/etc/netplan` files: no caller (no backup part, NetworkManager is the network) |
 | `Psystem/dbus_system.py` | logind (power, suspend), hostnamed (hostname, `/etc/hosts`), timedated (time zone, NTP) |
 | `Psystem/audio.py` | PulseAudio sinks (pulsectl) |
 | `Psystem/updater.py` | client of `unitotem-update --json`, availability, bundle install, notifications |
