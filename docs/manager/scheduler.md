@@ -90,6 +90,7 @@ Files (beside `--assets_file`, default `/etc/unitotem/`; uploads in `/var/lib/un
 ## Rules and gotchas
 
 - The default playlist and the last playlist cannot be deleted; set another default first.
+- Default playlist name: the device's hostname (`gethostname()`; `Default` when it is empty or not a plain name) and it follows hostname changes, unless a person chose the name. `name_manual` in the playlist file: `true` after `rename_playlist` on the default with any other name, `false` when renamed to exactly the hostname (hands the name back), absent until decided. `PlaylistsManager.sync_default_name(hostname)` converges the name (idempotent, returns whether it changed); it runs at the end of `load()` and on every hostname change of the node (hostname watch, which then broadcasts `Scheduler/playlists`). A default stored without `name_manual` counts as automatic only when named `Default` or like the hostname, otherwise as manual. Other playlists are never renamed automatically; playlists received from a paired node are stored with `name_manual: true`.
 - `default_duration` is per playlist, applies only to assets with no duration. Never global.
 - Empty-string dates mean "no date". `edit_asset` requires future datetimes; `add` accepts past dates, applied at once.
 - Uploaded names pass `secure_filename`; a clash gets `_2`, `_3`... Only bare filenames in the uploads folder are referenced; no subfolders or parent paths.

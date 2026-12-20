@@ -68,6 +68,8 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Web UI: in the Files card a click on a file opens its preview; selection is the checkbox only.
+- Default playlist: named after the hostname and following it until renamed by hand (`name_manual`).
 - Pairing: the administrator compares the certificate fingerprint of a client or server as 7 words (EFF large wordlist, about 90 bits, CC BY 3.0) instead of a hexadecimal string; the API adds `fingerprint_words` next to every `fingerprint`, and the full SHA-256 is still pinned and compared.
 - Web UI: the Files card lists each playlist once per file (a playlist using a file in two assets showed its name twice).
 - Screens: brightness on hybrid laptops: an ACPI video backlight that names a GPU (not a connector) is assigned to the only internal panel (eDP, LVDS, DSI) of that GPU; before, two such devices left the panel without a brightness control.
