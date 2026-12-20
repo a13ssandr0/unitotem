@@ -563,6 +563,9 @@ fi
 
 echo "Compressing image..."
 rm -f "${IMG_FILE}.xz"   # a same-day rerun would otherwise make plain xz refuse to overwrite
-xz -v -T0 "${IMG_FILE}"
+# XZ_LEVEL (0-9, default 6, the xz default) is for development images: a lower level compresses faster and the file is larger; the format is the same.
+XZ_LEVEL="${XZ_LEVEL:-6}"
+[[ "$XZ_LEVEL" =~ ^[0-9]$ ]] || { echo "ERROR: XZ_LEVEL must be 0-9, got '${XZ_LEVEL}'" >&2; exit 1; }
+xz -v -T0 "-${XZ_LEVEL}" "${IMG_FILE}"
 
 echo "=== Stage 3 complete: ${IMG_FILE}.xz ==="

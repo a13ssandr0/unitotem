@@ -31,6 +31,7 @@ Host unit tests, image rule checks and QEMU/loopback/hardware harnesses for upda
 | `tools/release/test_deploy_identity.py` | `deploy/script/deploy-identity.py` (host-side merge of a deploy that keeps DATA): exit 0 merged, 1 refused, 2 usage: 26 checks |
 | `tools/release/test_ota_engine_identity.sh` | `ota-engine.sh` `migrate-etc-overlay` (archives, `UNITOTEM_ETC_HISTORY`) and `install-identity` (modes, owners, `*.pre-update`), tmp fixtures, Docker: 132 checks |
 | `tools/release/test_identity_carry.sh` | `deploy_carry_identity` (`deploy/script/identity-carry.sh`) against a local stand-in target: carry, nothing to carry, refused merge, failed install, rerun, temporary directory removed; Docker: 26 checks |
+| `tools/release/test_build_stamps.sh` | Image build staleness (`unitotem/stamps.sh`): stage selection per kind of change, environment values, `FORCE_STAGE`, declared inputs of each stage script, and `build-unitotem.sh` stage order with a Docker stub (first run, nothing changed, local package, engine, base script, failed layer retry): 68 checks |
 | `tools/release/test_pkglock.py` | `tools/pkglock.py` freeze/verify/prefs/snapshot/classification, offline |
 | `tools/release/test_repair.py` | Self-repair without block devices: boot-file clone, failover guard, repair decision, `patch_label`, `clone_into_slot` on a file, `slot_dev` with fake sysfs, repair progress and causes: 99 checks |
 | `tools/release/test_slot_pick.sh` | Engine `slot_pick`, `heal_dup_label`, `pin_root_dev` and boot stubs (`ota-engine.sh`): 44 checks |

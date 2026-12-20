@@ -215,3 +215,50 @@ apt_install() {
     fi
     rootfs_apt install -y "$@"
 }
+
+# check_local_debs: the locally built packages of build/extra-debs/<arch>/ (LOCAL_DEB_DIR) are complete, for this architecture and of one
+# product version; sets UT_VER. Run at the start of stage 1 and of the local layer: a missing package must not surface after the long base install.
+check_local_debs() {
+    LOCAL_DEB_DIR=/work/extra-debs/${ARCH}
+    # The packages come from the manager's own build (its tools/build-debs.sh), one directory per architecture:
+    #   build/extra-debs/<arch>/  unitotem (metapackage), unitotem-manager, unitotem-node, unitotem-viewer, plymouth-theme-unitotem (all arch-all,
+    #   identical on both architectures), unitotem-qt6 and python3-unitotem-pyside6 (binary: amd64 or arm64), and the two libraries Debian does not ship
+    #   (python3-fastapi-login, python3-sdbus-networkmanager). apt resolves everything else from Debian trixie (and the Raspberry Pi repository).
+    # There is no image without the UniTotem manager: the repository's 2.x package is not a
+    # substitute. Fail here, early, instead of finding out on the device.
+    if ! ls "$LOCAL_DEB_DIR"/*.deb >/dev/null 2>&1; then
+        echo "ERROR: no unitotem package supplied (build/extra-debs/${ARCH}/)." >&2
+        echo "       An image without the UniTotem manager must not be built." >&2
+        exit 1
+    fi
+    # ...and the SET must be complete: a missing binary package would otherwise surface as an apt dependency error far from the cause.
+    for pkg in unitotem_ unitotem-manager_ unitotem-node_ unitotem-viewer_ plymouth-theme-unitotem_ unitotem-qt6_ python3-unitotem-pyside6_ python3-fastapi-login_ python3-sdbus-networkmanager_; do
+        ls "$LOCAL_DEB_DIR"/${pkg}*.deb >/dev/null 2>&1 \
+            || { echo "ERROR: ${pkg}*.deb missing in build/extra-debs/${ARCH}/ (the complete manager set is required, see the comment above)" >&2; exit 1; }
+    done
+    # amd64: Debian 13 has labwc 0.8.3 without the HideCursor action the compositor needs (unitotem-manager/tools/build-debs.sh labwc builds 0.8.4)
+    if [ "$ARCH" = amd64 ] && ! ls "$LOCAL_DEB_DIR"/labwc_0.8.4*unitotem*_amd64.deb >/dev/null 2>&1; then
+        echo "ERROR: labwc_0.8.4*unitotem*_amd64.deb is not in build/extra-debs/amd64/ (tools/build-debs.sh labwc): Debian's 0.8.3 has no HideCursor" >&2; exit 1
+    fi
+    # the binary packages (the own Qt 6.12 build, unitotem-manager/tools/qt-build/publish-debs.sh) must be for this architecture
+    for pkg in unitotem-qt6 python3-unitotem-pyside6; do
+        ls "$LOCAL_DEB_DIR"/${pkg}_*_${ARCH}.deb >/dev/null 2>&1 \
+            || { echo "ERROR: ${pkg} for ${ARCH} is not in build/extra-debs/${ARCH}/ (a .deb of another architecture cannot be installed)" >&2; exit 1; }
+    done
+    # One product version for every UniTotem package (the image version is read from the installed unitotem package, stage3).
+    # The own Qt packages and the two third-party libraries carry their own versions and are not checked.
+    UT_VER=""
+    for deb in "$LOCAL_DEB_DIR"/*.deb; do
+        p=$(dpkg-deb -f "$deb" Package)
+        case "$p" in unitotem|unitotem-manager|unitotem-node|unitotem-viewer|plymouth-theme-unitotem) ;; *) continue ;; esac
+        v=$(dpkg-deb -f "$deb" Version)
+        [ -n "$UT_VER" ] || UT_VER="$v"
+        [ "$v" = "$UT_VER" ] || { echo "ERROR: $p is $v, the other UniTotem packages are $UT_VER (build/extra-debs/${ARCH}/)" >&2; exit 1; }
+    done
+    unitotem_version_valid "$UT_VER" \
+        || { echo "ERROR: UniTotem package version '${UT_VER}' does not match YYYY.MM[.N][~rcN]" >&2; exit 1; }
+    if [ -n "${RELEASE_VERSION:-}" ] && [ "$RELEASE_VERSION" != "$UT_VER" ]; then
+        echo "ERROR: RELEASE_VERSION=${RELEASE_VERSION} but the UniTotem packages are ${UT_VER}" >&2; exit 1
+    fi
+
+}

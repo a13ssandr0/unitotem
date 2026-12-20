@@ -12,7 +12,10 @@ Builds one UniTotem disk image per architecture: `deploy/<arch>/unitotem-<YYYY-M
 | `Dockerfile.unitotem` | Builder image (debian:bookworm): debootstrap, qemu-user-static, aria2, zstd, partclone, initramfs-tools-core, python3. Copies `unitotem/`, `deploy/script/ota-engine.sh`, `deploy/script/parts-lib.sh`, `tools/pkglock.py` to `/unitotem/` |
 | `unitotem/common.sh` | Defaults, A/B sizes, chroot mount helpers, `apt_install` (aria2 prefetch, then apt) |
 | `unitotem/stage0-bootstrap.sh` | debootstrap base to `build/<arch>/stage0.tar.gz` |
-| `unitotem/stage1-packages.sh` | Apt sources, package lock, kernel, firmware, bootloader, GPU, Wayland, manager .debs, purge, lock verify/freeze -> `stage1.tar.gz` |
+| `unitotem/stage1-packages.sh` | Stage 1 base: apt sources, package lock, kernel, firmware, bootloader, GPU, Wayland, archive packages -> `stage1-base.tar.gz` (+ `stage1-base.meta`); continues into `stage1-local.sh` |
+| `unitotem/stage1-local.sh` | Stage 1L, local layer: OTA payload, `build/extra-debs/<arch>/` packages, removals, lock verify/freeze -> `stage1.tar.gz`; runs alone on `stage1-base.tar.gz` when only its inputs changed |
+| `unitotem/stage1-lib.sh` | Functions shared by the two stage 1 scripts (`rootfs_kver`, `nvidia_module_present`, `package_nvidia_modules`) |
+| `unitotem/stamps.sh` | Stage staleness by content hash, `FORCE_STAGE` selection; sourced by `build-unitotem.sh`; tested by `tools/release/test_build_stamps.sh` |
 | `unitotem/stage1-recovery-initrd.sh` | Resident OTA fallback kernel+initrd and `recovery.manifest` (Docker path; native variant: [Native recovery initrd](#native-recovery-initrd)) |
 | `unitotem/build-recovery-initrd.sh`, `unitotem/build-recovery-initrd.py` | Native builder of the same kernel+initrd and manifest: host Python, no chroot, no target binary runs |
 | `unitotem/ninitrd/` | Native builder package: `assemble.py` (staging, cpio), `stage.py` (copy_file, copy_exec, libraries), `modules.py` (modules, firmware), `stockhooks.py` (stock hooks), `otahook.py` (list directives), `lists.py` (list reader) |
@@ -38,19 +41,57 @@ Builds one UniTotem disk image per architecture: `deploy/<arch>/unitotem-<YYYY-M
   - rsyncs `unitotem/`, `ota-engine.sh`, `pkglock.py`, `build/extra-debs/` to the device, installs build deps, runs stage 0-3 in one SSH session, rsyncs `build/arm64` and `deploy/arm64` back, adopts the new lock. No stage caching.
 - Docker path: one `docker run --rm --privileged` per stage.
   - arm64 on an amd64 build server (Docker + `qemu-aarch64` registered in `binfmt_misc`; check with `docker run --rm --platform linux/arm64 debian:trixie uname -m`): `FORCE_STAGE=1 ARCHES=arm64 ./build-unitotem.sh` with `PI_HOST` unset. Measured on a 144-core server building amd64 in parallel: stage 0 about 15 min, stage 1 about 50 min (package configuration under emulation), stages 2-3 about 15 min; about 65 min to the image, `verify-image` 190 checks, 0 failed. The resulting image booted on a Raspberry Pi 4 and passed the A/B update, so it is equivalent to a native build. The native path needs the test Pi for 1.5-2 h and blocks it; the server path does not.
-  - Stage 0 and 1: run when the tarball is missing or stale.
-  - Stage 1b (recovery initrd): runs when stage 1 ran or `build/<arch>/recovery/recovery.manifest` is missing.
-  - `ONLY_RECOVERY=1 PKGLOCK=off PI_NATIVE_BUILD=0 ARCHES=<arch> ./build-unitotem.sh` rebuilds only the recovery kernel and initrd from the existing stage 1 tarball (minutes; output in `build/<arch>/recovery/`).
-  - `NATIVE_INITRD=1 ONLY_RECOVERY=1 PKGLOCK=off PI_NATIVE_BUILD=0 ARCHES=<arch> ./build-unitotem.sh` runs the same rebuild with the native builder and no Docker at all (no daemon, no builder image, no binfmt).
-  - Stage 1b installs `deploy/script/ota-engine.sh`, `unitotem/files/ota-hook` and `unitotem/files/ota-initrd.list` (at `/usr/share/unitotem-ota/`) after extracting `stage1.tar.gz` (as stage 2 does for the slot initramfs): the tarball can hold an older engine. Rebuild after a change of the engine alone, without redoing stage 1 (about an hour per architecture): on the build server set the mtime of `deploy/script/ota-engine.sh` before the stage 1 tarball (`touch -d`), delete `deploy/<arch>/recovery.manifest`, run with `FORCE_STAGE=2`; stage 1 is skipped, 1b, 2 and 3 run (about 25 minutes). A later full rebuild reads the real file.
-  - Stage 2: runs when stale or when `AB_LAYOUT` differs from `build/<arch>/stage2.layout`.
-  - Stage 3: always runs.
-- Staleness: a tarball is rebuilt when `unitotem/stage<N>*.sh`, `unitotem/common.sh`, `Dockerfile.unitotem` or the previous tarball is newer. Stages 1 and 2 also depend on `unitotem/files/*` and `deploy/script/ota-engine.sh`. `FORCE_STAGE=N` deletes tarballs N and up.
+  - Stage 0, 1 (base), 1L (local layer), 1b (recovery initrd), 2: each runs when its output is missing or the hash of its inputs differs from its stamp (`build/<arch>/stage<S>.stamp`, `recovery/stage1b.stamp`). Stage 3 always runs.
+  - A full stage 1 is one container: the base script writes `stage1-base.tar.gz`, then continues into `stage1-local.sh` in the same tree (the same code as the layer alone, so a full build and a layer-only rebuild cannot differ). If the layer fails after the base was written, the base stamp is kept and the retry starts at the layer.
+  - Stage 1L alone: extracts `stage1-base.tar.gz`, installs the OTA payload and the local packages, runs the removals and the lock check, writes `stage1.tar.gz`. A local package that needs a dependency the base lacks makes apt fetch it under the lock pins; if that changes the package set, the lock check fails and the lock is renewed (`pkglock.py upgrade <arch>`, then a full stage 1).
+  - Stage 1b: reruns when stage 1L, the engine, the hook, the list or the builder changed. A change of the engine alone reruns 1L, 1b, 2 and 3, not the base.
+- Staleness (`unitotem/stamps.sh`): each stage has a hash of its inputs, the environment values it bakes in and the hash of the stage it reads. Content, not mtimes: a touched file or a fresh checkout rebuilds nothing; a missing stamp is a stale stage.
+
+  | Stage | Inputs |
+  |---|---|
+  | 0 | `stage0-bootstrap.sh`, `common.sh`, `Dockerfile.unitotem`; `RELEASE`, `MIRROR` |
+  | 1 base | `stage1-packages.sh`, `stage1-lib.sh`, `common.sh`, `Dockerfile.unitotem`, `tools/pkglock.py`, `unitotem/locks/<arch>.lock`; stage 0 |
+  | 1L | `stage1-local.sh`, `stage1-lib.sh`, `common.sh`, `Dockerfile.unitotem`, `pkglock.py`, the lock, `ota-engine.sh`, `files/ota-hook`, `files/ota-initrd.list`, every `build/extra-debs/<arch>/*.deb`; stage 1 base |
+  | 1b | `stage1-recovery-initrd.sh`, `build-recovery-initrd.{sh,py}`, `ninitrd/`, the OTA payload files, `files/ota-recovery-init-premount`; stage 1L; `NATIVE_INITRD` |
+  | 2 | `stage2-configure.sh`, all of `unitotem/files/`, `ota-engine.sh`, `build-recovery-initrd.py`, `ninitrd/`, `slim-initramfs.py`, `common.sh`; stage 1L; `AB_LAYOUT`, `UNITOTEM_HOSTNAME`, `UNITOTEM_LOCALE`, `UNITOTEM_TIMEZONE` |
+
+  `unitotem/native/` and `Dockerfile.nbuild` count only for the native arm64 build (`NATIVE_BUILD=1`, which is part of every stage's hash). The base reads no `unitotem/files/` entry: `test_build_stamps.sh` checks that every `/unitotem/...` path a stage script names is a declared input of that stage.
+- `FORCE_STAGE`: `0` all, `1` base and everything after, `1l` (or `local`) the local layer and after, `1b` the recovery initrd, `2` configuration. A package-lock renewal sets `1`.
+- A rebuilt local package (`build/extra-debs/<arch>/`) needs no `FORCE_STAGE`: its hash is a 1L input.
+- Every stage prints `[<arch>] <stage>: done in N s`.
+- Download cache: `build/apt-cache/<arch>` (mounted at `/aptcache`) keeps the downloaded archive `.deb` files between builds; local acceleration under `build/`, never committed, every package verified against apt's hashes.
+- `XZ_LEVEL` (0-9, default 6): xz preset of stage 3 for development images. Same format (`xz -dc` decodes it); a lower level is faster and the file larger. Releases use the default.
+- Stage 1b installs `deploy/script/ota-engine.sh`, `unitotem/files/ota-hook` and `unitotem/files/ota-initrd.list` (at `/usr/share/unitotem-ota/`) after extracting `stage1.tar.gz`, as stage 2 does for the slot initramfs.
+
+### Build time
+
+Measured on the build server (128 vCPU, qemu for arm64), from the log start and the mtimes of the stage tarballs and the image:
+
+| Stage | amd64 (28 min start to image) | arm64 under qemu (build started with stage 0 cached) |
+|---|---|---|
+| builder image and stage 0 | 6.0 min (debootstrap forced by a newer script) | 15 min when run (see above) |
+| stage 1 | 14.7 min (6 `update-initramfs` runs, the NVIDIA DKMS build, about 740 packages) | 35.8 min |
+| stages 1b + 2 | 2.8 min | 15.5 min |
+| stage 3 (populate, `verify-image`, shrink, xz) | 4.8 min | 3.3 min with the boot tree and the preboot card |
+
+Local layer, expected (not measured before the change; the timed proof build records `Stage 1L: done in N s`): extraction and re-tar of the stage 1 tree, `dpkg` of the 11 local packages, one `update-initramfs`, the removals and the lock check. amd64 about 4-6 min. arm64 under qemu: the maintainer scripts of the local packages, the initramfs and the compiler removal run emulated, so about 10-15 min instead of the 36-50 min of a full stage 1.
+
+| Change | Stages that run | amd64 | arm64 under qemu |
+|---|---|---|---|
+| nothing | 3 | about 5 min | about 3-4 min |
+| `XZ_LEVEL` lower, nothing else | 3 | shorter xz share of stage 3 | same |
+| `unitotem/files/*` (not the OTA payload) or `stage2-configure.sh` | 2, 3 | about 8 min | about 20 min |
+| engine, hook, list, a local package | 1L, 1b, 2, 3 | about 13-16 min | about 30-35 min |
+| lock, `stage1-packages.sh`, `RELEASE` | 1, 1L, 1b, 2, 3 | about 28 min | about 65 min |
+
+The native arm64 build (above) needs no emulation and measured about 9 min from nothing on a 20-core PC; it is the larger saving for arm64 and works with the layers (`FORCE_STAGE=0 NATIVE_BUILD=1 ARCHES=arm64 PI_HOST= ./build-unitotem.sh` first, then the local layer alone).
+
+Equivalence check of a layer-only rebuild: `tools/pkglock.py verify unitotem/locks/<arch>.lock build/<arch>/stage1.tar.gz` passes on the tarball (the same check ends the layer), and `dpkg-query -W` of the final tree equals that of a full build apart from the local package versions.
 
 ### Stages
 
 - Stage 0: debootstrap (arm64: `--foreign`; second stage under qemu-aarch64 in Docker, native on the device).
-- Stage 1:
+- Stage 1 (base, `stage1-packages.sh`, up to the Wayland, Python and Poppler packages; tarball `stage1-base.tar.gz`):
   - The manager apt key (`/etc/apt/trusted.gpg.d/unitotem-manager.asc`) and source list (`sources.list.d/unitotem-manager.list`) are fetched from the project's GitHub Pages apt repository on every build.
   - Apt sources from `RELEASE` (trixie): `trixie`, `trixie-updates`, `trixie-security`, `trixie-backports` (`main contrib non-free non-free-firmware`). arm64 adds the Raspberry Pi archive and keyring. amd64 adds NVIDIA's repository (below).
   - With a lock: snapshot.debian.org at the lock date for `trixie`, `trixie-updates` and `trixie-backports` (`archive/debian/<TS>/`), and `debian-security/<TS>/`; preferences pin every locked package (`Pin-Priority: 1001`); `dist-upgrade --allow-downgrades`. The Raspberry Pi archive and NVIDIA's repository have no snapshots and are read live ([package-lock](package-lock.md)).
@@ -84,7 +125,7 @@ Builds one UniTotem disk image per architecture: `deploy/<arch>/unitotem-<YYYY-M
   - Both: base set (`unitotem/stage1-packages.sh`, installed with Recommends): `locales`, `sudo`, `openssh-server`, `htop`, `btop`, `nano`, `less`, network and Python packages. `htop` is in the base set; `btop` adds `btop` and `libncursesw6`, and `libgpm2` through its Recommends.
   - Both: `plymouth libplymouth5 plymouth-label` (the caption uses the freetype plugin; the pango plugin is diverted by stage 1, see [boot.md](boot.md#plymouth-and-orientation)), `labwc wlr-randr wlopm wayvnc xwayland qt6-wayland kbd`, pipewire, ddcutil. `xwayland` is present only because labwc starts it lazily and logs an error without it; no X client runs.
   - Both: `libpam-pwquality` with `--no-install-recommends` (Recommends would add `cracklib-runtime`, `wamerican`, `file`). Pulls `libpam-pwquality`, `libpwquality1`, `libpwquality-common`, `libcrack2`. See [image-runtime](image-runtime.md#password-policy).
-  - Manager .debs from `build/extra-debs/<arch>/` installed over the apt set; every `unitotem` package must carry the image's version, [Versioning](release.md#versioning).
+  - Local layer (stage 1L, `stage1-local.sh`): the OTA payload (engine, hook, list, `COMPRESS=zstd` level 19) is installed first, then the manager .debs from `build/extra-debs/<arch>/` over the apt set (`apt-get install` of the files: dependencies come from the base or from apt under the lock pins); every `unitotem` package must carry the image's version, [Versioning](release.md#versioning). The set and versions are checked at the start of both scripts (`check_local_debs` in `common.sh`).
   - Purge: arm64 Chromium (apt); DKMS, `nvidia-kernel-open-dkms`, the kernel headers and kbuild and the compilers (`apt-get purge --auto-remove`, no `--force-depends`: the built NVIDIA modules are packed into the local package `unitotem-nvidia-modules` first, see below); `mesa-vulkan-drivers` (apt; the viewer renders through ANGLE-GL, llvmpipe/radeonsi stay in `mesa-libgallium` + `libllvm19`); amd64 X server packages. `libclang1-19` is no longer purged: it came with Debian's `libshiboken6-py3-6.8` (a dependency of Debian's PySide6, which the image no longer installs); `verify-image.sh` still requires it absent and `dpkg --audit` clean; the compilers purged with `--force-depends` remain the only unmet dependencies `apt-get check` reports (measured on a test PC after removing Debian's PySide6: `linux-headers` and `nvidia-kernel-open-dkms` only), so `apt install` of a new package still needs `apt-get download` and `dpkg -i`. No NVIDIA library is purged: the NVIDIA set is installed with `--no-install-recommends` and pulls no CUDA, NVDEC or Vulkan library.
   - Asserts labwc, wlr-randr, wlopm, wayvnc, mesa-libgallium, libllvm19, libneatvnc and libavcodec61 survive and the NVIDIA module `nvidia.ko*` exists in the single kernel directory (amd64, after each purge). Removes `/var/lib/dkms/mok.key`.
   - Lock: verify (exact match) or freeze to `build/<arch>/<arch>.lock.new`.
@@ -112,7 +153,7 @@ Builds one UniTotem disk image per architecture: `deploy/<arch>/unitotem-<YYYY-M
   - Boot assertions (kernel magic, dtb parse, initramfs `/init`, `config.txt` references), release-version, change baseline, `verify-image.sh`, fsck of all partitions.
   - A/B: `unitotem/shrink-root-image.sh IMG` after `losetup -d`: `e2fsck -fy`, `resize2fs -M` repeated until the block count is stable, partition rewritten to filesystem size + 16 MiB (rounded up to 1 MiB) with the same start and type; file truncated 1 MiB after the partition. GPT: unique GUID, name and attributes kept, backup GPT moved to the end (`sgdisk -v` must be clean). DOS: no backup table. Idempotent. Refuses unless partition 2 is ROOT_A and the last data partition. Prints `ROOT_A fs <N> MiB, partition <M> MiB, image <K> MiB`. Measured on a 301 MB test tree in a 5 GiB ROOT_A: 4 resize passes, about 3 s, fs 647 MiB, partition 664 MiB; an empty ROOT_A shrinks to 86 MiB (the 64 MiB journal included). Checked with both layouts (arm64 and amd64): tree checksums, GUIDs and fsck unchanged; second run leaves the table and size unchanged.
   - Preboot card (arm64, after stage 3, `deploy/script/make-preboot-image.sh --tree build/arm64/boot-tree`, run in the builder container with `deploy/script` mounted read-only at `/deploy-script`; native: on the Pi): `deploy/arm64/unitotem-preboot-arm64.img` and `.img.xz`. The tree is checked against its manifest and copied to a FAT32 partition from 1 MiB (MBR type 0c). The same files as the image's FIRMWARE, so the card and the image cannot disagree.
-  - `xz -T0` of the image; the raw `.img` file is removed.
+  - `xz -T0 -<XZ_LEVEL>` of the image; the raw `.img` file is removed.
 
 ### Native arm64 build
 

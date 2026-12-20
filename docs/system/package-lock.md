@@ -10,7 +10,8 @@ Pins every archive package of the image to an exact version, installs them from 
 - `tools/release/test_pkglock.py`: offline tests.
 - `unitotem/locks/amd64.lock`, `unitotem/locks/arm64.lock`: committed locks.
 - `build-unitotem.sh`: update gate, `adopt_lock()`.
-- `unitotem/stage1-packages.sh`: snapshot sources, preferences, `dist-upgrade`, verify-or-freeze.
+- `unitotem/stage1-packages.sh`: snapshot sources, preferences, `dist-upgrade` (base; records the lock hash in `stage1-base.meta`).
+- `unitotem/stage1-local.sh`: verify-or-freeze, after the local packages and the removals; refuses a base built under another lock.
 - `Dockerfile.unitotem`: copies `pkglock.py` to `/unitotem/pkglock.py`.
 
 ## How it works
@@ -26,8 +27,8 @@ Per-arch build flow:
    - exit 2: warning, build continues with the locked versions.
    - exit 10: updates reported only.
 2. Stage 1 with lock: apt sources become `snapshot.debian.org/archive/debian/<ts>/` (`trixie`, `trixie-updates`, `trixie-backports`) and `debian-security/<ts>/`, `Check-Valid-Until` false; `pkglock.py prefs` writes `/etc/apt/preferences.d/99-unitotem-lock` (`Pin-Priority: 1001`); `apt-get dist-upgrade --allow-downgrades`. The NVIDIA repository (amd64) is not snapshotted: it stays live, also with a lock.
-3. Stage 1 end with lock: `pkglock.py verify` must pass; the lock pins and snapshot sources are removed; `sources.list` is rewritten to live `deb.debian.org` / `security.debian.org` (with `trixie-backports`). The Raspberry Pi archive stays live in `sources.list.d/raspi.list`. The NVIDIA source, keyring and `96-unitotem-nvidia` pin are removed in every build. `97-unitotem-backports` stays.
-4. Stage 1 end without lock: `pkglock.py freeze` writes `build/<arch>/<arch>.lock.new`; `adopt_lock()` moves it to `unitotem/locks/<arch>.lock` only when that file does not exist.
+3. Stage 1L end (local layer, same container in a full build, or alone on the cached base) with lock: `pkglock.py verify` must pass; the lock pins and snapshot sources are removed; `sources.list` is rewritten to live `deb.debian.org` / `security.debian.org` (with `trixie-backports`). The Raspberry Pi archive stays live in `sources.list.d/raspi.list`. The NVIDIA source, keyring and `96-unitotem-nvidia` pin are removed in every build. `97-unitotem-backports` stays.
+4. Stage 1L end without lock (the snapshot time is the base's, from `stage1-base.meta`): `pkglock.py freeze` writes `build/<arch>/<arch>.lock.new`; `adopt_lock()` moves it to `unitotem/locks/<arch>.lock` only when that file does not exist.
 5. `check` (read-only): `apt-get update` on live archives, `apt-cache policy` per pinned package, classify updates:
    - SECURITY when the origin contains `-security` or the changelog between locked and new version cites a CVE.
    - Urgency from the changelog `urgency=` (highest in range); `n/a` for the Raspberry Pi archive and NVIDIA's repository (no changelog).
@@ -52,7 +53,7 @@ Per-arch build flow:
 
 `check --json`: `lock`, `arch`, `locked_snapshot`, `packages_locked`, `updates[]` (`package`, `locked`, `new`, `security_pocket`, `origins[]`, `urgency`, `cves[]`, `security`), `security`, `backports_available[]`.
 
-Environment: `PKGLOCK` (`on`/`off`), `PKGLOCK_KEEP` (`0`/`1`), `PKGLOCK_FROZEN_AT` (set by stage 1, used as `--snapshot`). Docker mount: `unitotem/locks` at `/unitotem/locks`, read-only.
+Environment: `PKGLOCK` (`on`/`off`), `PKGLOCK_KEEP` (`0`/`1`), `PKGLOCK_FROZEN_AT` (set by the base, read back from `stage1-base.meta`, used as `--snapshot`). Docker mount: `unitotem/locks` at `/unitotem/locks`, read-only.
 
 Build errors:
 

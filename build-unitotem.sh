@@ -3,10 +3,11 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${DIR}/unitotem/stamps.sh"
 
 DOCKER="${DOCKER:-docker}"
 ARCHES="${ARCHES:-amd64 arm64}"
-FORCE_STAGE="${FORCE_STAGE:-}"   # set to 0,1,2 to force rebuild from that stage onward
+FORCE_STAGE="${FORCE_STAGE:-}"   # 0, 1, 1l (local layer), 1b, 2: rebuild that stage and the ones after it (docs/system/build.md)
 
 # Native arm64 build on a Raspberry Pi given by PI_HOST (user@host), when set and reachable. mkinitramfs (ldd in
 # copy_exec) and package postinst/trigger scripts (ldconfig, depmod, systemctl)
@@ -255,57 +256,19 @@ for ARCH in ${ARCHES}; do
 
     # Pass through optional config overrides
     for VAR in RELEASE MIRROR UNITOTEM_HOSTNAME \
-               UNITOTEM_LOCALE UNITOTEM_TIMEZONE IMAGE_SIZE AB_LAYOUT ROOT_SLOT_SIZE RELEASE_VERSION IMG_DATE; do
+               UNITOTEM_LOCALE UNITOTEM_TIMEZONE IMAGE_SIZE AB_LAYOUT ROOT_SLOT_SIZE RELEASE_VERSION IMG_DATE XZ_LEVEL; do
         [ -n "${!VAR:-}" ] && RUN_OPTS+=(-e "${VAR}=${!VAR}")
     done
 
-    # Should this stage be (re-)run? A stage reruns when its tarball is missing
-    # or older than any of its inputs (stage scripts, files, ota-engine.sh,
-    # the previous stage's tarball).
-    should_run() {
-        local stage_num=$1
-        local tarball="${DIR}/build/${ARCH}/stage${stage_num}.tar.gz"
-        if [ -n "${FORCE_STAGE}" ] && [ "${stage_num}" -ge "${FORCE_STAGE}" ]; then
-            echo "[${ARCH}] Stage ${stage_num}: forced rebuild"
-            rm -f "${tarball}"
-            return 0
-        fi
-        if [ ! -f "${tarball}" ]; then
-            return 0
-        fi
-        # unitotem/files/* and deploy/script/ota-engine.sh only matter to stages 1 and 2;
-        # stage0 and stage3 do not consume them.
-        # stage2 bakes the layout in (root= on the cmdline, fstab, GRUB entries) and a
-        # timestamp comparison cannot see an environment variable change.
-        if [ "$stage_num" = 2 ] && [ "$(cat "${DIR}/build/${ARCH}/stage2.layout" 2>/dev/null || echo 0)" != "${AB_LAYOUT:-1}" ]; then
-            echo "[${ARCH}] Stage 2: rebuild (AB_LAYOUT differs from the cached tarball)"
-            rm -f "${tarball}"
-            return 0
-        fi
-        local extra_deps=()
-        case "$stage_num" in
-            1|2) extra_deps=("${DIR}/unitotem/files"/* "${DIR}/deploy/script/ota-engine.sh") ;;
-        esac
-        # The previous stage's tarball is this stage's input: without it a rebuilt
-        # stage1 would leave a stale stage2 tarball in use.
-        local prev_tarball=""
-        if [ "$stage_num" -gt 0 ]; then
-            prev_tarball="${DIR}/build/${ARCH}/stage$((stage_num - 1)).tar.gz"
-        fi
-        local dep newest_dep=""
-        for dep in "${DIR}/unitotem/stage${stage_num}"*.sh "${DIR}/unitotem/common.sh" \
-                   "${extra_deps[@]}" "${DIR}/Dockerfile.unitotem" \
-                   ${prev_tarball:+"$prev_tarball"}; do
-            [ -e "$dep" ] || continue
-            if [ -z "$newest_dep" ] || [ "$dep" -nt "$newest_dep" ]; then newest_dep="$dep"; fi
-        done
-        if [ -n "$newest_dep" ] && [ "$newest_dep" -nt "$tarball" ]; then
-            echo "[${ARCH}] Stage ${stage_num}: rebuild (${newest_dep} is newer than the cached tarball)"
-            rm -f "${tarball}"
-            return 0
-        fi
-        echo "[${ARCH}] Stage ${stage_num}: skipping (tarball exists and is up to date)"
-        return 1
+    # A stage reruns when its output is missing or the content hash of its inputs differs from the stamp written when it last ran
+    # (unitotem/stamps.sh, docs/system/build.md). FORCE_STAGE forces a stage and the ones after it.
+    # The old mtime rule was replaced: a fresh checkout or rsync touched every script and rebuilt everything.
+
+    # run_timed LABEL CMD...: the command, then its duration (the per-stage figures of docs/system/build.md).
+    run_timed() {
+        local label=$1 t0=$SECONDS; shift
+        "$@" || return $?
+        echo "[${ARCH}] ${label}: done in $((SECONDS - t0)) s"
     }
 
     # ONLY_RECOVERY=1: only the recovery (fallback) kernel+initrd is rebuilt from the existing stage 1 tarball.
@@ -321,38 +284,54 @@ for ARCH in ${ARCHES}; do
     fi
 
     # Stage 0: Bootstrap
-    if should_run 0; then
+    if stage_needed 0; then
+        H0=$(stage_hash 0); rm -f "$(stage_artifact 0)"; stage_invalidate 0 1 1l 1b 2
         echo "[${ARCH}] Stage 0: Bootstrap..."
-        ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage0-bootstrap.sh
+        run_timed "Stage 0" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage0-bootstrap.sh
+        stage_record 0 "$H0"
     fi
 
-    # Stage 1: Packages
-    STAGE1_RAN=0
-    if should_run 1; then
+    # Stage 1: base (archive packages under the lock), then 1L: the local layer (own packages, OTA payload, removals, lock check).
+    # A full run is one container: the base script continues into the layer in the same tree.
+    if stage_needed 1; then
+        H1=$(stage_hash 1); H1L=$(stage_hash 1l)
+        rm -f "$(stage_artifact 1)" "$(stage_artifact 1l)"
+        touch "${DIR}/build/${ARCH}/.stage1-started"
         echo "[${ARCH}] Stage 1: Installing packages..."
-        ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage1-packages.sh
-        STAGE1_RAN=1
+        stage_invalidate 1 1l 1b 2
+        if ! run_timed "Stage 1 + 1L" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage1-packages.sh; then
+            # a base finished in this run is kept: the next run starts at the layer
+            [ "$(stage_artifact 1)" -nt "${DIR}/build/${ARCH}/.stage1-started" ] && stage_record 1 "$H1"
+            exit 1
+        fi
+        stage_record 1 "$H1"; stage_record 1l "$H1L"
+    elif stage_needed 1l; then
+        H1L=$(stage_hash 1l); rm -f "$(stage_artifact 1l)"
+        echo "[${ARCH}] Stage 1L: applying the local layer to the cached base..."
+        stage_invalidate 1l 1b 2
+        run_timed "Stage 1L" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage1-local.sh
+        stage_record 1l "$H1L"
     fi
 
-    # Stage 1b: recovery (OTA fallback) kernel+initrd, built from stage1 before
-    # stage2 adds the kiosk configuration. Rebuilt when stage1 just ran or its
-    # artifacts are missing.
-    if [ "${STAGE1_RAN}" = 1 ] || [ ! -f "${DIR}/build/${ARCH}/recovery/recovery.manifest" ]; then
+    # Stage 1b: recovery (OTA fallback) kernel+initrd, built from stage1 before stage2 adds the kiosk configuration. Rebuilt when its
+    # inputs (stage 1 output, engine, hook, list, builder) changed or its artifacts are missing.
+    if stage_needed 1b; then
+        H1B=$(stage_hash 1b); stage_invalidate 1b
         echo "[${ARCH}] Stage 1b: Building recovery (fallback) kernel+initrd..."
         if [ "${NATIVE_INITRD}" = 1 ]; then
-            native_recovery_initrd
+            run_timed "Stage 1b" native_recovery_initrd
         else
-            ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage1-recovery-initrd.sh
+            run_timed "Stage 1b" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage1-recovery-initrd.sh
         fi
-    else
-        echo "[${ARCH}] Stage 1b: skipping (recovery.manifest exists)"
+        stage_record 1b "$H1B"
     fi
 
     # Stage 2: Configure
-    if should_run 2; then
+    if stage_needed 2; then
+        H2=$(stage_hash 2); rm -f "$(stage_artifact 2)"; stage_invalidate 2
         echo "[${ARCH}] Stage 2: Configuring system..."
-        ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage2-configure.sh
-        echo "${AB_LAYOUT:-1}" > "${DIR}/build/${ARCH}/stage2.layout"
+        run_timed "Stage 2" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage2-configure.sh
+        stage_record 2 "$H2"
     fi
 
     # Boot tree (arm64): the FIRMWARE files and the recovery set that the full image and the preboot card share.
@@ -364,7 +343,7 @@ for ARCH in ${ARCHES}; do
 
     # Stage 3: Create disk image (always runs to produce fresh image)
     echo "[${ARCH}] Stage 3: Creating disk image..."
-    ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage3-image.sh
+    run_timed "Stage 3" ${DOCKER} run "${RUN_OPTS[@]}" "${BUILDER}" /unitotem/stage3-image.sh
 
     # Preboot card (arm64): written from the boot tree, the same files the full image carries on FIRMWARE.
     if [ "${ARCH}" = arm64 ]; then
