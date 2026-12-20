@@ -68,6 +68,7 @@
 - Raspberry Pi 4: `hdmi_enable_4kp60=1` in `[pi4]` of `config.txt` and `config-extra.txt` (always on).
 
 #### Manager
+- Remote control: the discovery list also shows a paired client that is offline and announces as unpaired ("Paired, offline"), with a "Re-pair" action; re-pairing keeps the peer's enabled flag and pairing date, and a failed re-pair keeps the old peer.
 - Web UI: in the Files card a click on a file opens its preview; selection is the checkbox only.
 - Default playlist: named after the hostname and following it until renamed by hand (`name_manual`).
 - Pairing: the administrator compares the certificate fingerprint of a client or server as 7 words (EFF large wordlist, about 90 bits, CC BY 3.0) instead of a hexadecimal string; the API adds `fingerprint_words` next to every `fingerprint`, and the full SHA-256 is still pinned and compared.
