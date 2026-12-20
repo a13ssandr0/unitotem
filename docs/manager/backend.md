@@ -23,7 +23,7 @@ Routers (`manager/routers/`)
 - `setup.py`: first-access `/setup`; the page state carries the password rules, refusals are 422 with a `detail` list.
 - `backup.py`: `/backup` (GET, POST, DELETE), `/backup/parts`.
 - `pairing.py`: `/remote/hello`, `/remote/adopt`, `/remote/pair-request` (public, rate limited).
-- `scheduler.py`: `POST /api/scheduler/upload`; catch-all `GET /{path}` (web UI shell), must stay last.
+- `scheduler.py`: `POST /api/scheduler/upload`; `GET /favicon.ico` (public, from `static/favicon.ico`, which Vite copies from `webui/public/`); catch-all `GET /{path}` (web UI shell), must stay last. A path whose last segment has an extension is a file, not a page: it is a 404 before the session check.
 - `websocket/web_ui.py`: `/ws`. `websocket/remote.py`: `/remote` (local viewer link).
 - `error/`: HTTP error pages.
 
@@ -103,7 +103,8 @@ HTTP:
 | WS `/ws` | session | API |
 | WS `/remote` | loopback, header `instance_id` | viewer of this node |
 | GET `/remote/hello`, POST `/remote/adopt`, `/remote/pair-request` | none | pairing (see [remote.md](remote.md)) |
-| GET `/{path}` | session | web UI shell (catch-all) |
+| GET `/favicon.ico` | public | page icon |
+| GET `/{path}` | session | web UI shell (catch-all); a path with a file extension is 404 |
 
 Websocket protocol:
 - Client to server: `{"target": "Class/Sub/method", ...args}`. No correlation ids.
